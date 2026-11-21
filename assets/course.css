@@ -11,9 +11,38 @@
   --bad: #a83a32;
   --bad-soft: #f7e3e1;
   --code-bg: #f3eee4;
+  --card: #ffffff;
+  --comment: #8a8378;
+  --on-accent: #ffffff;
+  --tag-always-bg: #fbe3d6;   --tag-always-fg: #8c3b1c;
+  --tag-ondemand-bg: #e2ecf7; --tag-ondemand-fg: #234f7d;
+  --tag-isolated-bg: #ece4f5; --tag-isolated-fg: #553482;
+  color-scheme: light;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: "JetBrains Mono", "Fira Code", ui-monospace, Menlo, Consolas, monospace;
+}
+
+/* Dark theme: set by assets/theme.js on <html data-theme="dark"> */
+:root[data-theme="dark"] {
+  --ink: #e8e3da;
+  --ink-soft: #a59e93;
+  --paper: #1b1a18;
+  --rule: #3a3631;
+  --accent: #e08a62;
+  --accent-soft: #3a2a22;
+  --ok: #6fc28f;
+  --ok-soft: #1f3327;
+  --bad: #ec8a80;
+  --bad-soft: #3d2422;
+  --code-bg: #26241f;
+  --card: #232120;
+  --comment: #8f877b;
+  --on-accent: #1b1a18;
+  --tag-always-bg: #4a2a1c;   --tag-always-fg: #f3b596;
+  --tag-ondemand-bg: #1f3247; --tag-ondemand-fg: #9cc4ee;
+  --tag-isolated-bg: #33264a; --tag-isolated-fg: #c9b2ec;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -21,6 +50,7 @@
 html { font-size: 19px; }
 body {
   margin: 0;
+  transition: background-color 0.2s, color 0.2s;
   background: var(--paper);
   color: var(--ink);
   font-family: var(--serif);
@@ -150,7 +180,7 @@ pre .file {
   letter-spacing: 0.06em;
   margin-bottom: 0.4rem;
 }
-pre .c { color: #8a8378; font-style: italic; }
+pre .c { color: var(--comment); font-style: italic; }
 
 /* ---------- Callouts ---------- */
 .callout {
@@ -216,9 +246,9 @@ td code { white-space: nowrap; }
   color: var(--ink-soft);
   white-space: nowrap;
 }
-.tag.always   { background: #fbe3d6; color: #8c3b1c; }
-.tag.ondemand { background: #e2ecf7; color: #234f7d; }
-.tag.isolated { background: #ece4f5; color: #553482; }
+.tag.always   { background: var(--tag-always-bg); color: var(--tag-always-fg); }
+.tag.ondemand { background: var(--tag-ondemand-bg); color: var(--tag-ondemand-fg); }
+.tag.isolated { background: var(--tag-isolated-bg); color: var(--tag-isolated-fg); }
 .tag.zero     { background: var(--ok-soft); color: var(--ok); }
 
 /* ---------- Diagram helper: stacked context bar ---------- */
@@ -290,11 +320,44 @@ td code { white-space: nowrap; }
 
 /* ---------- Print ---------- */
 @media print {
+  /* Always print in light colours, whatever theme is on screen */
+  :root, :root[data-theme="dark"] {
+    --ink: #1d1b19; --ink-soft: #5a5550; --paper: #fff; --rule: #e4ddd0;
+    --accent: #c15f3c; --accent-soft: #f6e6dd; --code-bg: #f3eee4; --card: #fff;
+    --ok: #2f7d4f; --ok-soft: #e3f1e8; --bad: #a83a32; --bad-soft: #f7e3e1; --comment: #8a8378;
+    --tag-always-bg: #fbe3d6;   --tag-always-fg: #8c3b1c;
+    --tag-ondemand-bg: #e2ecf7; --tag-ondemand-fg: #234f7d;
+    --tag-isolated-bg: #ece4f5; --tag-isolated-fg: #553482;
+  }
   html { font-size: 11pt; }
   body { background: #fff; }
   main { max-width: none; padding: 0; }
-  .course-nav, .pager, .ask, .quiz button, .recall button { display: none; }
+  .course-nav, .pager, .ask, .quiz button, .recall button, .theme-toggle { display: none; }
   .sidenote { float: none; width: auto; margin: 0.4rem 0; }
   pre, table, .callout { break-inside: avoid; }
   a { color: var(--ink); }
+}
+
+/* ---------- Theme toggle (assets/theme.js) ---------- */
+.theme-toggle {
+  position: fixed;
+  top: 0.9rem;
+  right: 0.9rem;
+  z-index: 10;
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+}
+.theme-toggle:hover { border-color: var(--accent); }
+.theme-toggle .icon { font-size: 0.9rem; line-height: 1; }
+@media (max-width: 1000px) {
+  main { padding-top: 4rem; }   /* keep the fixed toggle clear of the nav bar */
 }

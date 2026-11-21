@@ -6,7 +6,7 @@
   border-radius: 8px;
   padding: 1.1rem 1.3rem 1rem;
   margin: 1.4rem 0;
-  background: #fff;
+  background: var(--card);
 }
 .quiz .q, .recall .prompt, .classify .prompt {
   font-family: var(--serif);
@@ -71,7 +71,7 @@
   border-radius: 6px;
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   cursor: pointer;
 }
 .recall .hint { font-size: 0.72rem; color: var(--ink-soft); margin-top: 0.4rem; }

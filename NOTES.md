@@ -6,3 +6,4 @@
 - Learner wants a dedicated context lesson and, in every feature lesson, a "when/how does this load into context" section.
 - Learner wants concrete differences + examples between hooks, rules, skills, subagents, commands etc. Priority.
 - English only. Default output style preferred (they don't use custom ones).
+- Learner strongly prefers **dark mode**. Every page (lessons, references, index) must load `assets/theme.js` in `<head>` (no defer) before `course.css`. Use CSS variables only, no hard-coded colours, so both themes work. Print always uses light colours.

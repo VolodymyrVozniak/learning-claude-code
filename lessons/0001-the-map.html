@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 · The Map: Every Extension Point, Two Questions — Claude Code Course</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 01 · Part I — The Mental Model</p>
+<h1>The Map: every extension point, two questions</h1>
+<p class="subtitle">CLAUDE.md, rules, skills, subagents, hooks, MCP, plugins: what tells them apart is not their syntax, it's who triggers them and what they cost in context.</p>
+<div class="meta"><span>≈ 12 minutes</span><span>8 scenarios + 5 questions</span><span>optional 5-minute terminal task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can take any "should this be a skill or a hook?" question and answer it in one sentence, by asking two questions. Every later lesson goes deep on one box of this map; this lesson draws the map.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>Question one: who pulls the trigger?</h2>
+
+<p>Claude Code is an <em>agentic harness</em>: a program wrapped around the model that gives it tools, manages its context, and runs a loop of <em>gather context → take action → verify</em>
+<span class="sidenote">"Claude Code serves as the agentic harness around Claude." — <a href="https://code.claude.com/docs/en/how-claude-code-works">How Claude Code works</a></span>.
+That gives three possible triggers for anything you add:</p>
+
+<table>
+  <tr><th style="width:22%">Trigger</th><th>Meaning</th><th style="width:30%">Examples</th></tr>
+  <tr><td><strong>Harness</strong></td><td>Fires on a lifecycle event, <em>every time</em>, without Claude deciding. Deterministic.</td><td>Hooks; CLAUDE.md loading at start</td></tr>
+  <tr><td><strong>Model</strong></td><td>Claude reads a description and <em>decides</em> to use it. Probabilistic.</td><td>Skills, subagents, MCP tools</td></tr>
+  <tr><td><strong>User</strong></td><td>You invoke it explicitly.</td><td><code>/skill-name</code>, <code>@agent-name</code>, MCP prompts</td></tr>
+</table>
+
+<div class="callout key">
+The official docs draw exactly this line: a hook "fires on its event without Claude deciding", while for a skill "Claude interprets the instructions; outcome can vary." And the consequence: <strong>"Put guardrails in hooks.</strong> An instruction like 'never edit .env' in CLAUDE.md or a skill is a request, not a guarantee. A PreToolUse hook that blocks the edit is enforcement." — <a href="https://code.claude.com/docs/en/features-overview">Features overview</a>
+</div>
+
+<p>So the first split is <strong>guidance vs. enforcement</strong>. CLAUDE.md, rules, skills and subagents are all <em>text the model reads</em>, so they are guidance. Hooks and permission rules in <code>settings.json</code> are <em>code the harness runs</em>, so they are enforcement
+<span class="sidenote">The memory docs say it plainly: CLAUDE.md and auto memory "are context, not enforced configuration." — <a href="https://code.claude.com/docs/en/memory">Memory</a></span>.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>Question two: when does it enter the context window?</h2>
+
+<p>The context window is everything Claude can "see" on a given turn, and it's finite. Every feature pays a different price in it. There are four patterns:</p>
+
+<table>
+  <tr><th style="width:24%">Pattern</th><th>What happens</th></tr>
+  <tr><td><span class="tag always">Always loaded</span></td><td>Full content sits in context on <em>every</em> request.</td></tr>
+  <tr><td><span class="tag ondemand">On demand</span></td><td>Something small (a name, a description) is always visible; the full content loads only when used or when a matching file is touched.</td></tr>
+  <tr><td><span class="tag isolated">Isolated</span></td><td>Runs in its <em>own</em> context window; only a summary comes back.</td></tr>
+  <tr><td><span class="tag zero">Zero</span></td><td>Runs outside the model entirely; costs nothing unless it returns output.</td></tr>
+</table>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>The map</h2>
+
+<p>Put the two questions together and every extension point gets a fixed address. Learn this table and you can answer most "what's the difference?" questions.</p>
+
+<table>
+  <tr><th>Feature</th><th>Lives in</th><th>Trigger</th><th>Context</th></tr>
+  <tr><td><strong>CLAUDE.md</strong></td><td><code>./CLAUDE.md</code>, <code>~/.claude/CLAUDE.md</code></td><td>Harness, at start</td><td><span class="tag always">Always</span></td></tr>
+  <tr><td><strong>Rule</strong> (no <code>paths</code>)</td><td><code>.claude/rules/*.md</code></td><td>Harness, at start</td><td><span class="tag always">Always</span></td></tr>
+  <tr><td><strong>Rule</strong> (with <code>paths</code>)</td><td><code>.claude/rules/*.md</code></td><td>Harness, on matching file</td><td><span class="tag ondemand">On demand</span></td></tr>
+  <tr><td><strong>Output style</strong></td><td><code>.claude/output-styles/*.md</code></td><td>User selects</td><td><span class="tag always">Always</span></td></tr>
+  <tr><td><strong>Skill</strong></td><td><code>.claude/skills/&lt;name&gt;/SKILL.md</code></td><td>Model <em>or</em> user</td><td><span class="tag ondemand">On demand</span></td></tr>
+  <tr><td><strong>Subagent</strong></td><td><code>.claude/agents/*.md</code></td><td>Model <em>or</em> user</td><td><span class="tag isolated">Isolated</span></td></tr>
+  <tr><td><strong>MCP server</strong></td><td><code>.mcp.json</code></td><td>Model calls tools</td><td><span class="tag ondemand">On demand</span></td></tr>
+  <tr><td><strong>Hook</strong></td><td><code>hooks</code> key in <code>settings.json</code></td><td>Harness, on event</td><td><span class="tag zero">Zero</span></td></tr>
+  <tr><td><strong>Plugin</strong></td><td>installed via <code>/plugin</code></td><td>— (a bundle)</td><td>Sum of its parts</td></tr>
+</table>
+
+<p>Sources for every cell: the context-cost table in the <a href="https://code.claude.com/docs/en/features-overview">features overview</a> and the file inventory in <a href="https://code.claude.com/docs/en/claude-directory">Explore the .claude directory</a>. A few cells deserve a footnote:</p>
+
+<ul>
+  <li><strong>Skills.</strong> Only the <code>name</code> + <code>description</code> are in context each turn; the body loads on invocation. Setting <code>disable-model-invocation: true</code> removes even the description (and with it, Claude's ability to auto-invoke). <a href="https://code.claude.com/docs/en/skills">Skills</a></li>
+  <li><strong>Subagents.</strong> Their <code>description</code> sits in your main context so Claude knows when to delegate; the work happens in a separate window. In the docs' example session, a subagent used ~9,900 tokens in its own window and returned a 420-token summary. <a href="https://code.claude.com/docs/en/context-window">Context window</a></li>
+  <li><strong>MCP.</strong> Tool search is on by default, so only tool <em>names</em> load at start; full schemas load when needed. <a href="https://code.claude.com/docs/en/mcp">MCP</a></li>
+  <li><strong>Hooks.</strong> Zero cost <em>unless</em> the hook returns <code>additionalContext</code> or blocks with a reason. <a href="https://code.claude.com/docs/en/hooks">Hooks reference</a></li>
+  <li><strong>Custom commands.</strong> <code>.claude/commands/*.md</code> still works, but "custom commands have been merged into skills." Treat them as skills. <a href="https://code.claude.com/docs/en/skills">Skills</a></li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>One goal, four tools</h2>
+
+<p>The fastest way to see the differences: take a single theme, safe Terraform, and implement each layer with the tool that fits it.</p>
+
+<h3>Conventions that matter only near <code>.tf</code> files → a path-scoped rule</h3>
+<pre><span class="file">.claude/rules/terraform.md</span>---
+paths:
+  - "**/*.tf"
+---
+# Terraform conventions
+- Pin provider versions in versions.tf
+- Never hard-code project IDs; use var.project_id</pre>
+<p>Costs nothing until Claude reads or edits a matching file. <code>paths</code> is the <em>only</em> frontmatter field rules read. <a href="https://code.claude.com/docs/en/memory">Memory → rules</a></p>
+
+<h3>A repeatable playbook → a skill</h3>
+<pre><span class="file">.claude/skills/tf-plan-review/SKILL.md</span>---
+description: Review a terraform plan for destructive changes. Use when
+  asked to check, review or summarize a terraform plan.
+---
+1. Run `terraform plan -no-color` in the target directory.
+2. List every resource marked for destroy or replace.
+3. Flag IAM and network changes separately.
+4. End with a one-line go / no-go recommendation.</pre>
+<p>You can type <code>/tf-plan-review</code>, or Claude can invoke it when your request matches the description. Runs <em>in</em> your conversation.</p>
+
+<h3>A noisy, self-contained investigation → a subagent</h3>
+<pre><span class="file">.claude/agents/infra-reviewer.md</span>---
+name: infra-reviewer
+description: Reviews Terraform and Kubernetes changes for security and
+  cost risks. Use after infrastructure files change.
+tools: Read, Grep, Glob, Bash
+model: sonnet
+---
+You are a senior platform engineer. Read the changed infra files,
+check them against our conventions, and report only concrete risks.</pre>
+<p>Reads dozens of files in <em>its own</em> window; your conversation receives only the findings. The body becomes the subagent's system prompt. <a href="https://code.claude.com/docs/en/sub-agents">Subagents</a></p>
+
+<h3>A line that must never be crossed → a hook</h3>
+<pre><span class="file">.claude/settings.json</span>{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/no-apply.sh" }
+        ]
+      }
+    ]
+  }
+}</pre>
+<pre><span class="file">.claude/hooks/no-apply.sh</span>#!/bin/bash
+cmd=$(jq -r '.tool_input.command')        <span class="c"># hook input arrives as JSON on stdin</span>
+if [[ "$cmd" == *"terraform apply"* ]]; then
+  echo "Blocked: terraform apply runs only in CI" >&2
+  exit 2                                  <span class="c"># exit 2 = block the tool call</span>
+fi
+exit 0</pre>
+<p>Claude can't talk its way past this, because it's a shell script, not a prompt. Exit code <code>2</code> blocks a <code>PreToolUse</code> call; other non-zero codes are only non-blocking errors. <a href="https://code.claude.com/docs/en/hooks">Hooks reference</a></p>
+
+<div class="callout warn">
+A <code>permissions.deny</code> rule like <code>Bash(terraform apply *)</code> in settings is the other enforcement tool, and is often simpler. The <a href="../index.html">settings &amp; permissions lesson</a> compares the two. For now: <em>both</em> are enforcement; CLAUDE.md, rules and skills are not.
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span>Practice</h2>
+
+<p>Answer before you scroll back up; reaching for the answer is what builds memory.</p>
+
+<div class="classify" data-options="CLAUDE.md|Rule|Skill|Subagent|Hook|MCP server|Plugin">
+  <p class="prompt">Pick the best tool for each situation. (Inspired by the official "build your setup over time" table.)</p>
+  <ul>
+    <li data-answer="CLAUDE.md">Claude keeps running <code>npm</code>, but the repo uses <code>pnpm</code>, for every task in every directory.<span class="why">A project-wide convention Claude got wrong twice is the docs' textbook CLAUDE.md trigger. It applies everywhere, so always-loaded is right.</span></li>
+    <li data-answer="Hook">Every Python file Claude edits must be run through <code>ruff format</code>, no exceptions.<span class="why">"Every time, without asking" means a deterministic trigger: a PostToolUse hook on <code>Edit|Write</code>. An instruction could be forgotten.</span></li>
+    <li data-answer="MCP server">You keep copying query results from the analytics warehouse UI into the chat.<span class="why">Data Claude can't reach is the MCP trigger: give Claude a tool that queries the warehouse directly.</span></li>
+    <li data-answer="Rule">Helm chart conventions that only matter when editing files under <code>charts/</code>.<span class="why">Only relevant for some files → a rule with <code>paths: ["charts/**"]</code>. It costs nothing elsewhere.</span></li>
+    <li data-answer="Subagent">Scan 2 GB of training logs for the first NaN loss without flooding your conversation.<span class="why">Verbose side work whose output you won't reference again goes to a subagent: it runs in an isolated window and returns a summary.</span></li>
+    <li data-answer="Skill">A 40-step model-release checklist you paste into chat every other week.<span class="why">A playbook you paste repeatedly → a skill. Its body costs nothing until it's invoked.</span></li>
+    <li data-answer="Plugin">Your team's skills, agents and hooks need to reach five other repositories.<span class="why">"A second repository needs the same setup" is the docs' plugin trigger: a plugin bundles them all into one installable package.</span></li>
+    <li data-answer="Hook">Claude must never run <code>kubectl delete</code> against the production context.<span class="why">A guardrail needs enforcement: a PreToolUse hook, or equally a <code>permissions.deny</code> rule. A sentence in CLAUDE.md is "a request, not a guarantee."</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">You add <code>.claude/rules/terraform.md</code> with <code>paths: ["**/*.tf"]</code>. When does its content enter Claude's context?</p>
+  <ol class="options">
+    <li>At session start, alongside every CLAUDE.md</li>
+    <li>Only when you type its name</li>
+    <li>When Claude touches a matching file</li>
+    <li>Only after the conversation gets compacted</li>
+  </ol>
+  <div class="explain">Path-scoped rules load when Claude uses Read, Write or Edit on a matching file. Rules <em>without</em> <code>paths</code> load at session start like CLAUDE.md. Rules have no <code>/name</code> invocation; that's skills. <a href="https://code.claude.com/docs/en/memory">Memory → rules</a></div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">Which of these can actually <em>guarantee</em> Claude never edits <code>.env</code>?</p>
+  <ol class="options">
+    <li>A path-scoped rule</li>
+    <li>A PreToolUse hook</li>
+    <li>A CLAUDE.md instruction</li>
+    <li>A skill's description</li>
+  </ol>
+  <div class="explain">Rules, CLAUDE.md and skills are all text the model interprets: guidance. A PreToolUse hook is code the harness runs before the tool executes, and exit code 2 blocks it. (A <code>permissions.deny</code> rule would also work.) <a href="https://code.claude.com/docs/en/features-overview">Features overview</a></div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">Your project has 30 skills and none has been used yet this session. What is in context?</p>
+  <ol class="options">
+    <li>Each skill's name and description</li>
+    <li>Each skill's full SKILL.md body</li>
+    <li>Nothing at all until invoked</li>
+    <li>Only skills from installed plugins</li>
+  </ol>
+  <div class="explain">Progressive disclosure: names and descriptions are listed every turn so Claude knows what exists; the body loads on invocation. The listing is capped at about 1% of the context window, and <code>disable-model-invocation: true</code> removes a skill's description entirely. <a href="https://code.claude.com/docs/en/skills">Skills</a></div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">A subagent reads 40 files while researching a bug. What lands in <em>your</em> main context?</p>
+  <ol class="options">
+    <li>All forty file contents</li>
+    <li>The full subagent transcript</li>
+    <li>Nothing; subagents are silent</li>
+    <li>Only its final summary</li>
+  </ol>
+  <div class="explain">Subagents run in their own context window; only the final result (plus a small metadata trailer) returns. That's the whole point: isolation. <a href="https://code.claude.com/docs/en/context-window">Context window</a></div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">A PostToolUse hook runs a formatter after each edit and prints nothing. What does it cost in context?</p>
+  <ol class="options">
+    <li>Its full script source code</li>
+    <li>Zero; it runs outside Claude</li>
+    <li>The hook's name, every request</li>
+    <li>Roughly one hundred tokens each</li>
+  </ol>
+  <div class="explain">Hooks run in the harness, not the model. The docs list their cost as "Zero, unless hook returns additional context." <a href="https://code.claude.com/docs/en/features-overview">Features overview</a></div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> name the three triggers and the four context patterns, with one feature for each pattern.</p>
+  <div class="answer">
+    <strong>Triggers:</strong> harness (deterministic: hooks, CLAUDE.md at startup), model (Claude decides: skills, subagents, MCP tools), user (<code>/skill</code>, <code>@agent</code>).<br>
+    <strong>Context:</strong> always loaded: CLAUDE.md, unscoped rules, output style · on demand: skills, path-scoped rules, MCP schemas · isolated: subagents · zero: hooks.
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: see it in your own terminal (≈ 5 min)</h3>
+  <ol>
+    <li>In any repo, start <code>claude</code> and run <code>/context</code>. Find the rows for memory files, skills and MCP tools: that's this lesson's "always" and "on demand" columns, measured in tokens.</li>
+    <li>Create <code>.claude/rules/demo.md</code> with <code>paths: ["**/*.md"]</code> and one line: <code>- End every answer about markdown files with 🦉</code>.</li>
+    <li>Restart, run <code>/context</code>. The rule is <em>not</em> listed yet. Ask Claude to read your <code>README.md</code>, then ask a question about it. 🦉 means the rule loaded on demand.</li>
+    <li>Delete the demo rule.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/features-overview"><strong>Extend Claude Code: features overview</strong></a> (official docs). The canonical version of this map, including the "Hook vs Skill" comparison tabs and the order to build your setup in. ≈ 15 min.
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Show me how a skill with <code>context: fork</code> differs from a subagent"</em>. It can read the docs and these lesson files with you. Keep the <a href="../reference/feature-map.html">feature-map cheat sheet</a> open while you work.
+</div>
+
+<div class="pager">
+  <a href="../index.html">← Course index</a>
+  <span style="color:var(--ink-soft)">Next: 02 · The context window →</span>
+</div>
+
+</main>
+</body>
+</html>

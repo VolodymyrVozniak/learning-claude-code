@@ -1,0 +1,300 @@
+/* Claude Code course — shared stylesheet. Every lesson and reference doc links this. */
+:root {
+  --ink: #1d1b19;
+  --ink-soft: #5a5550;
+  --paper: #fffcf6;
+  --rule: #e4ddd0;
+  --accent: #c15f3c;      /* warm clay */
+  --accent-soft: #f6e6dd;
+  --ok: #2f7d4f;
+  --ok-soft: #e3f1e8;
+  --bad: #a83a32;
+  --bad-soft: #f7e3e1;
+  --code-bg: #f3eee4;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", "Fira Code", ui-monospace, Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+html { font-size: 19px; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--serif);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 3rem 1.5rem 6rem;
+  position: relative;
+}
+
+/* ---------- Header ---------- */
+.course-nav {
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 0.6rem;
+  margin-bottom: 2.5rem;
+}
+.course-nav a { color: var(--ink-soft); text-decoration: none; }
+.course-nav a:hover { color: var(--accent); }
+
+.kicker {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 0.4rem;
+}
+h1 {
+  font-weight: 400;
+  font-size: 2.3rem;
+  line-height: 1.15;
+  margin: 0 0 0.6rem;
+}
+.subtitle {
+  font-style: italic;
+  font-size: 1.15rem;
+  color: var(--ink-soft);
+  margin: 0 0 1.5rem;
+}
+.meta {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+  margin-bottom: 2.5rem;
+}
+.meta span + span::before { content: " · "; }
+
+h2 {
+  font-weight: 400;
+  font-size: 1.5rem;
+  margin: 3rem 0 0.8rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--rule);
+}
+h2 .num {
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  color: var(--accent);
+  margin-right: 0.5rem;
+  vertical-align: middle;
+}
+h3 { font-weight: 600; font-size: 1.05rem; margin: 2rem 0 0.5rem; }
+
+p, li { hyphens: auto; }
+a { color: var(--accent); text-underline-offset: 2px; }
+strong { font-weight: 600; }
+
+/* ---------- Sidenotes (Tufte-ish) ---------- */
+.sidenote {
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+@media (min-width: 1180px) {
+  .sidenote {
+    float: right;
+    clear: right;
+    width: 14rem;
+    margin-right: -16.5rem;
+    margin-top: 0.3rem;
+    position: relative;
+  }
+}
+@media (max-width: 1179px) {
+  .sidenote {
+    display: block;
+    border-left: 2px solid var(--rule);
+    padding-left: 0.8rem;
+    margin: 0.6rem 0 1rem;
+  }
+}
+
+/* ---------- Code ---------- */
+code, pre { font-family: var(--mono); font-size: 0.78rem; }
+:not(pre) > code {
+  background: var(--code-bg);
+  padding: 0.1em 0.35em;
+  border-radius: 3px;
+}
+pre {
+  background: var(--code-bg);
+  border-left: 3px solid var(--accent);
+  padding: 0.9rem 1.1rem;
+  overflow-x: auto;
+  line-height: 1.5;
+  margin: 1rem 0 1.4rem;
+}
+pre .file {
+  display: block;
+  font-family: var(--sans);
+  font-size: 0.68rem;
+  color: var(--ink-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.4rem;
+}
+pre .c { color: #8a8378; font-style: italic; }
+
+/* ---------- Callouts ---------- */
+.callout {
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  line-height: 1.55;
+  background: var(--accent-soft);
+  border-radius: 6px;
+  padding: 0.9rem 1.1rem;
+  margin: 1.4rem 0;
+}
+.callout.key::before {
+  content: "KEY IDEA";
+  display: block;
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+  font-weight: 700;
+  margin-bottom: 0.3rem;
+}
+.callout.warn { background: var(--bad-soft); }
+.callout.warn::before {
+  content: "WATCH OUT";
+  display: block;
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  color: var(--bad);
+  font-weight: 700;
+  margin-bottom: 0.3rem;
+}
+
+/* ---------- Tables ---------- */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  margin: 1.2rem 0 1.8rem;
+}
+th {
+  text-align: left;
+  font-weight: 600;
+  border-bottom: 2px solid var(--ink);
+  padding: 0.45rem 0.6rem 0.45rem 0;
+}
+td {
+  border-bottom: 1px solid var(--rule);
+  padding: 0.45rem 0.6rem 0.45rem 0;
+  vertical-align: top;
+}
+td code { white-space: nowrap; }
+
+/* ---------- Tags / badges ---------- */
+.tag {
+  display: inline-block;
+  font-family: var(--sans);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 0.1em 0.5em;
+  border-radius: 999px;
+  background: var(--code-bg);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.tag.always   { background: #fbe3d6; color: #8c3b1c; }
+.tag.ondemand { background: #e2ecf7; color: #234f7d; }
+.tag.isolated { background: #ece4f5; color: #553482; }
+.tag.zero     { background: var(--ok-soft); color: var(--ok); }
+
+/* ---------- Diagram helper: stacked context bar ---------- */
+.ctx-bar {
+  display: flex;
+  height: 2.2rem;
+  border-radius: 4px;
+  overflow: hidden;
+  font-family: var(--sans);
+  font-size: 0.65rem;
+  margin: 1rem 0 0.4rem;
+  border: 1px solid var(--rule);
+}
+.ctx-bar > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  padding: 0 0.3rem;
+}
+.ctx-legend { font-family: var(--sans); font-size: 0.7rem; color: var(--ink-soft); }
+
+/* ---------- Task / hands-on ---------- */
+.task {
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  padding: 1rem 1.3rem;
+  margin: 1.5rem 0;
+}
+.task h3 { margin-top: 0.2rem; }
+.task ol { padding-left: 1.2rem; }
+.task li { margin-bottom: 0.4rem; }
+
+/* ---------- Footer blocks ---------- */
+.source {
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  border-top: 2px solid var(--ink);
+  padding-top: 1rem;
+  margin-top: 3rem;
+}
+.source .label, .ask .label {
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  font-weight: 700;
+  display: block;
+  margin-bottom: 0.3rem;
+}
+.ask {
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  background: var(--code-bg);
+  border-radius: 6px;
+  padding: 0.9rem 1.1rem;
+  margin-top: 1.5rem;
+}
+.pager {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  margin-top: 2.5rem;
+}
+.pager a { text-decoration: none; }
+
+/* ---------- Print ---------- */
+@media print {
+  html { font-size: 11pt; }
+  body { background: #fff; }
+  main { max-width: none; padding: 0; }
+  .course-nav, .pager, .ask, .quiz button, .recall button { display: none; }
+  .sidenote { float: none; width: auto; margin: 0.4rem 0; }
+  pre, table, .callout { break-inside: avoid; }
+  a { color: var(--ink); }
+}

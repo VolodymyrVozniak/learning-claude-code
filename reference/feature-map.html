@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cheat sheet · Claude Code feature map</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<main>
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Reference</p>
+<h1>Feature map</h1>
+<p class="subtitle">Who triggers it · when it enters context · where it lives.</p>
+<div class="meta"><span>Verified against code.claude.com docs, Nov 2026</span><span>Built in <a href="../lessons/0001-the-map.html">Lesson 01</a></span></div>
+
+<h2>The two questions</h2>
+<table>
+  <tr><th>Who triggers it?</th><th>When does it enter context?</th></tr>
+  <tr><td><strong>Harness</strong>: lifecycle event, deterministic<br><strong>Model</strong>: Claude reads a description and decides<br><strong>User</strong>: <code>/name</code>, <code>@agent-name</code></td>
+      <td><span class="tag always">Always</span> full content, every request<br><span class="tag ondemand">On demand</span> small stub always; full content when used<br><span class="tag isolated">Isolated</span> own window; summary returns<br><span class="tag zero">Zero</span> runs outside the model</td></tr>
+</table>
+
+<h2>The map</h2>
+<table>
+  <tr><th>Feature</th><th>Project path</th><th>Trigger</th><th>Context</th><th>Kind</th></tr>
+  <tr><td>CLAUDE.md</td><td><code>CLAUDE.md</code> · <code>.claude/CLAUDE.md</code></td><td>Harness (start)</td><td><span class="tag always">Always</span></td><td>Guidance</td></tr>
+  <tr><td>CLAUDE.local.md</td><td><code>CLAUDE.local.md</code> (gitignored)</td><td>Harness (start)</td><td><span class="tag always">Always</span></td><td>Guidance</td></tr>
+  <tr><td>Nested CLAUDE.md</td><td><code>sub/dir/CLAUDE.md</code></td><td>Harness (file in dir touched)</td><td><span class="tag ondemand">On demand</span></td><td>Guidance</td></tr>
+  <tr><td>Rule, no <code>paths</code></td><td><code>.claude/rules/*.md</code></td><td>Harness (start)</td><td><span class="tag always">Always</span></td><td>Guidance</td></tr>
+  <tr><td>Rule, <code>paths:</code></td><td><code>.claude/rules/*.md</code></td><td>Harness (matching file read/edited)</td><td><span class="tag ondemand">On demand</span></td><td>Guidance</td></tr>
+  <tr><td>Output style</td><td><code>.claude/output-styles/*.md</code></td><td>User selects</td><td><span class="tag always">Always</span></td><td>System prompt</td></tr>
+  <tr><td>Skill</td><td><code>.claude/skills/&lt;name&gt;/SKILL.md</code></td><td>Model or user</td><td><span class="tag ondemand">On demand</span></td><td>Guidance / workflow</td></tr>
+  <tr><td>Command (legacy)</td><td><code>.claude/commands/*.md</code></td><td>Model or user</td><td><span class="tag ondemand">On demand</span></td><td>= skill</td></tr>
+  <tr><td>Subagent</td><td><code>.claude/agents/*.md</code></td><td>Model or user</td><td><span class="tag isolated">Isolated</span></td><td>Delegation</td></tr>
+  <tr><td>MCP server</td><td><code>.mcp.json</code></td><td>Model (tools) · user (prompts, @resources)</td><td><span class="tag ondemand">On demand</span></td><td>Capability</td></tr>
+  <tr><td>Hook</td><td><code>"hooks"</code> in <code>.claude/settings.json</code></td><td>Harness (event)</td><td><span class="tag zero">Zero*</span></td><td>Enforcement</td></tr>
+  <tr><td>Permission rule</td><td><code>"permissions"</code> in <code>.claude/settings.json</code></td><td>Harness (every tool call)</td><td><span class="tag zero">Zero</span></td><td>Enforcement</td></tr>
+  <tr><td>Plugin</td><td>installed with <code>/plugin</code></td><td>Bundle; its parts keep their own triggers</td><td>Sum of parts</td><td>Distribution</td></tr>
+</table>
+<p class="sidenote">* Unless the hook returns <code>additionalContext</code> or a block reason.</p>
+
+<h2>Skill invocation switches</h2>
+<table>
+  <tr><th>Frontmatter</th><th>You invoke</th><th>Claude invokes</th><th>Description in context?</th></tr>
+  <tr><td>(default)</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+  <tr><td><code>disable-model-invocation: true</code></td><td>Yes</td><td>No</td><td>No</td></tr>
+  <tr><td><code>user-invocable: false</code></td><td>No</td><td>Yes</td><td>Yes</td></tr>
+</table>
+
+<h2>"Which tool?" triggers (from the official docs)</h2>
+<table>
+  <tr><th>When this happens…</th><th>Add</th></tr>
+  <tr><td>Claude gets a convention or command wrong twice</td><td>CLAUDE.md</td></tr>
+  <tr><td>Convention only matters for some files</td><td>Rule with <code>paths</code></td></tr>
+  <tr><td>You keep typing the same prompt / pasting the same playbook</td><td>Skill</td></tr>
+  <tr><td>You keep copying data from somewhere Claude can't see</td><td>MCP server</td></tr>
+  <tr><td>A side task floods the conversation with output you won't reuse</td><td>Subagent</td></tr>
+  <tr><td>Something must happen every time, without asking</td><td>Hook</td></tr>
+  <tr><td>Something must <em>never</em> happen</td><td>Hook or <code>permissions.deny</code></td></tr>
+  <tr><td>A second repository needs the same setup</td><td>Plugin</td></tr>
+</table>
+
+<h2>Override behaviour</h2>
+<table>
+  <tr><th>Feature</th><th>Across levels</th></tr>
+  <tr><td>CLAUDE.md, rules</td><td>Concatenated (additive); nothing overrides</td></tr>
+  <tr><td>Skills</td><td>By name: managed &gt; user &gt; project; plugin skills namespaced <code>/plugin:skill</code></td></tr>
+  <tr><td>Subagents</td><td>By name: managed &gt; <code>--agents</code> flag &gt; project &gt; user &gt; plugin</td></tr>
+  <tr><td>MCP servers</td><td>By name: local &gt; project &gt; user</td></tr>
+  <tr><td>Hooks</td><td>Merged: all matching hooks from every source fire</td></tr>
+  <tr><td>Settings</td><td>managed &gt; CLI flags &gt; <code>settings.local.json</code> &gt; <code>settings.json</code> &gt; <code>~/.claude/settings.json</code></td></tr>
+</table>
+
+<p class="sidenote" style="float:none;margin:2rem 0 0;width:auto">Sources: <a href="https://code.claude.com/docs/en/features-overview">features-overview</a> · <a href="https://code.claude.com/docs/en/claude-directory">claude-directory</a> · <a href="https://code.claude.com/docs/en/memory">memory</a> · <a href="https://code.claude.com/docs/en/skills">skills</a> · <a href="https://code.claude.com/docs/en/settings">settings</a></p>
+</main>
+</body>
+</html>

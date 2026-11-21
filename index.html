@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code Course: Fundamentals to Mastery</title>
+<link rel="stylesheet" href="assets/course.css">
+<style>
+  ol.outline { list-style: none; padding: 0; counter-reset: l; }
+  ol.outline li { padding: 0.55rem 0; border-bottom: 1px solid var(--rule); display: grid; grid-template-columns: 2.6rem 1fr; }
+  ol.outline .n { font-family: var(--sans); font-size: 0.8rem; color: var(--accent); padding-top: 0.15rem; }
+  ol.outline .d { display: block; font-size: 0.85rem; color: var(--ink-soft); font-style: italic; }
+  ol.outline li.soon a { pointer-events: none; color: var(--ink); text-decoration: none; }
+  ol.outline li.soon .t::after { content: "coming soon"; margin-left: 0.6rem; font-family: var(--sans); font-size: 0.62rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); }
+  h2.part { font-size: 1.1rem; font-family: var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
+</style>
+</head>
+<body>
+<main>
+<p class="kicker">A self-paced course</p>
+<h1>Claude Code, from fundamentals to mastery</h1>
+<p class="subtitle">What every extension point does, when it loads into context, and how to build each one yourself.</p>
+<div class="meta"><span>Short lessons (10–15 min each)</span><span>quizzes with instant feedback</span><span>optional terminal tasks</span></div>
+
+<p>Written for engineers who already use Claude Code day to day (developers, DevOps, data and ML) and want to know <em>why</em> it behaves as it does. Each claim links to the <a href="https://code.claude.com/docs/en/">official docs</a>. Keep the <a href="reference/feature-map.html">feature map</a> and <a href="reference/glossary.html">glossary</a> open as you go.</p>
+
+<h2 class="part">Part I · The mental model</h2>
+<ol class="outline">
+  <li><span class="n">01</span><span><a class="t" href="lessons/0001-the-map.html">The Map: every extension point, two questions</a><span class="d">Who triggers it, and what it costs in context.</span></span></li>
+  <li class="soon"><span class="n">02</span><span><a class="t">The context window</a><span class="d">What loads at startup, /context, compaction and what survives it.</span></span></li>
+</ol>
+
+<h2 class="part">Part II · Guidance: telling Claude things</h2>
+<ol class="outline">
+  <li class="soon"><span class="n">03</span><span><a class="t">CLAUDE.md, AGENTS.md &amp; auto memory</a><span class="d">The hierarchy, lazy loading, @imports, what changed recently.</span></span></li>
+  <li class="soon"><span class="n">04</span><span><a class="t">Rules: <code>.claude/rules/</code></a><span class="d">Modular and path-scoped instructions.</span></span></li>
+  <li class="soon"><span class="n">05</span><span><a class="t">Output styles</a><span class="d">Changing the system prompt itself.</span></span></li>
+</ol>
+
+<h2 class="part">Part III · Capabilities: giving Claude abilities</h2>
+<ol class="outline">
+  <li class="soon"><span class="n">06</span><span><a class="t">Skills (and what happened to slash commands)</a><span class="d">SKILL.md, progressive disclosure, invocation control, <code>context: fork</code>.</span></span></li>
+  <li class="soon"><span class="n">07</span><span><a class="t">Subagents</a><span class="d">Isolated context, built-in agents, forks, background work.</span></span></li>
+  <li class="soon"><span class="n">08</span><span><a class="t">MCP servers</a><span class="d">Connecting tools and data; scopes; building a tiny server.</span></span></li>
+</ol>
+
+<h2 class="part">Part IV · Enforcement: guarantees, not requests</h2>
+<ol class="outline">
+  <li class="soon"><span class="n">09</span><span><a class="t">Settings, permissions &amp; modes</a><span class="d">Precedence, rule syntax, the six permission modes, sandboxing.</span></span></li>
+  <li class="soon"><span class="n">10</span><span><a class="t">Hooks</a><span class="d">Events, matchers, exit codes, JSON decisions; writing your first hooks.</span></span></li>
+  <li class="soon"><span class="n">11</span><span><a class="t">Choosing the right tool</a><span class="d">Mixed practice across everything in Parts II–IV.</span></span></li>
+</ol>
+
+<h2 class="part">Part V · Workflows</h2>
+<ol class="outline">
+  <li class="soon"><span class="n">12</span><span><a class="t">Sessions, checkpoints &amp; /rewind</a><span class="d">Resume, fork, undo.</span></span></li>
+  <li class="soon"><span class="n">13</span><span><a class="t">Worktrees &amp; parallel sessions</a><span class="d"><code>claude -w</code>, <code>.worktreeinclude</code>, isolated subagents.</span></span></li>
+  <li class="soon"><span class="n">14</span><span><a class="t">Headless mode</a><span class="d"><code>claude -p</code>, output formats, scripting safely.</span></span></li>
+  <li class="soon"><span class="n">15</span><span><a class="t">Claude in CI: GitHub Actions &amp; GitLab</a><span class="d"><code>claude-code-action</code>, @claude, auth options.</span></span></li>
+  <li class="soon"><span class="n">16</span><span><a class="t">The Agent SDK</a><span class="d">Claude Code's loop as a library.</span></span></li>
+</ol>
+
+<h2 class="part">Part VI · Sharing</h2>
+<ol class="outline">
+  <li class="soon"><span class="n">17</span><span><a class="t">Plugins &amp; marketplaces</a><span class="d">Packaging a setup and rolling it out to a team.</span></span></li>
+</ol>
+
+<div class="ask">
+  <span class="label">How to use this course</span>
+  Do the quizzes before re-reading; struggling to recall is what makes it stick. Ask your own Claude Code session follow-up questions at any point. Every lesson ends with a link to the official doc page worth reading next.
+</div>
+</main>
+</body>
+</html>

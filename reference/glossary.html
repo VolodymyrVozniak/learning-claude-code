@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glossary · Claude Code Course</title>
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  dl { margin: 1.5rem 0; }
+  dt { font-weight: 600; margin-top: 1.2rem; }
+  dd { margin: 0.2rem 0 0 0; }
+  dd .avoid { font-family: var(--sans); font-size: 0.72rem; color: var(--ink-soft); display: block; margin-top: 0.2rem; }
+</style>
+</head>
+<body>
+<main>
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="feature-map.html">Cheat sheet</a></span>
+</nav>
+
+<p class="kicker">Reference</p>
+<h1>Glossary</h1>
+<p class="subtitle">The words this course uses, and the ones it avoids. Every lesson sticks to these.</p>
+
+<h2>Core model</h2>
+<dl>
+  <dt>Harness</dt>
+  <dd>The Claude Code program around the model: it supplies tools, assembles the context window, runs the agentic loop, and fires hooks.
+    <span class="avoid">Avoid: "the CLI", "the app" (when you mean the runtime that does these things)</span></dd>
+
+  <dt>Context window</dt>
+  <dd>Everything the model can see on one request: system prompt, tool definitions, memory files, skill listing, conversation and tool results.
+    <span class="avoid">Avoid: "memory" (that's a specific feature, see below)</span></dd>
+
+  <dt>Guidance</dt>
+  <dd>Text the model reads and interprets: CLAUDE.md, rules, skills, subagent prompts. Influences behaviour; guarantees nothing.
+    <span class="avoid">Avoid: "config" for these files</span></dd>
+
+  <dt>Enforcement</dt>
+  <dd>Code the harness runs regardless of what the model wants: hooks and permission rules.
+    <span class="avoid">Avoid: "strong instruction"</span></dd>
+
+  <dt>Progressive disclosure</dt>
+  <dd>Loading a small stub (name + description) up front and the full content only when needed. How skills, path-scoped rules and MCP tool search keep context cost low.</dd>
+</dl>
+
+<h2>Extension points</h2>
+<dl>
+  <dt>Memory file</dt>
+  <dd>A CLAUDE.md, CLAUDE.local.md or (when no CLAUDE.md exists) AGENTS.md that the harness loads into context. Separate from <em>auto memory</em>, the notes Claude writes for itself.</dd>
+
+  <dt>Rule</dt>
+  <dd>A markdown file in <code>.claude/rules/</code>. Without <code>paths</code> it loads at start; with <code>paths</code> it loads when a matching file is touched.</dd>
+
+  <dt>Skill</dt>
+  <dd>A directory with a <code>SKILL.md</code>: instructions (and optional supporting files) that the model or the user invokes on demand.
+    <span class="avoid">Avoid: "custom command" (commands were merged into skills)</span></dd>
+
+  <dt>Subagent</dt>
+  <dd>A separately-prompted Claude instance with its own context window, tools and model, which returns only a summary to its parent.
+    <span class="avoid">Avoid: "agent" alone (ambiguous with Claude Code itself)</span></dd>
+
+  <dt>Hook</dt>
+  <dd>A handler (shell command, HTTP call, MCP tool, or prompt) the harness runs on a lifecycle event such as <code>PreToolUse</code>.</dd>
+
+  <dt>MCP server</dt>
+  <dd>An external process or service that speaks the Model Context Protocol and gives Claude extra tools, resources and prompts.</dd>
+
+  <dt>Plugin</dt>
+  <dd>An installable bundle of skills, subagents, hooks, MCP servers and more, distributed through a marketplace.</dd>
+</dl>
+</main>
+</body>
+</html>

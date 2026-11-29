@@ -20,7 +20,7 @@
 <p class="kicker">Lesson 04 · Part II — Guidance</p>
 <h1>Rules: <code>.claude/rules/</code></h1>
 <p class="subtitle">CLAUDE.md split into topic files, optionally scoped to file globs. One frontmatter field, two loading modes, and a few gotchas that make a rule load always, or never.</p>
-<div class="meta"><span>≈ 13 minutes</span><span>8 scenarios + 6 questions</span><span>optional 7-minute terminal task</span></div>
+<div class="meta"><span>≈ 13 minutes</span><span>8 scenarios + 7 questions</span><span>optional 7-minute terminal task</span></div>
 
 <p><strong>By the end of this lesson</strong> you can write a path-scoped rule whose globs match what you intend, predict when it enters context, and choose between a rule, a nested CLAUDE.md and a skill. Rules are guidance, like CLAUDE.md: they shape what Claude does but guarantee nothing.</p>
 
@@ -94,8 +94,41 @@ paths:
   <tr><td><code>src/components/*.tsx</code></td><td><code>.tsx</code> files directly in that folder, not in its subfolders</td></tr>
 </table>
 
-<p>Note the second and third rows: unlike in some glob tools, a bare <code>*.md</code> matches at any depth, and a leading <code>/</code> is what pins it to the top level
-<span class="sidenote">Pattern table from <a href="https://code.claude.com/docs/en/memory">Memory → path-specific rules</a>.</span>. Symlinked paths match too.</p>
+<p>The second and third rows surprise most people. Here they are on a concrete repo
+<span class="sidenote">Pattern table from <a href="https://code.claude.com/docs/en/memory">Memory → path-specific rules</a>. The worked example applies those documented semantics.</span>:</p>
+
+<pre><span class="file">repo layout</span>repo/                         <span class="c"># ← base directory</span>
+├── README.md
+├── CHANGELOG.md
+├── docs/
+│   ├── guide.md
+│   └── api/
+│       └── endpoints.md
+└── src/
+    ├── index.ts
+    └── api/
+        └── user.ts</pre>
+
+<table>
+  <tr><th>File</th><th><code>*.md</code></th><th><code>**/*.md</code></th><th><code>/*.md</code></th><th><code>src/*.ts</code></th><th><code>src/**/*.ts</code></th></tr>
+  <tr><td><code>README.md</code></td><td>✅</td><td>✅</td><td>✅</td><td>–</td><td>–</td></tr>
+  <tr><td><code>CHANGELOG.md</code></td><td>✅</td><td>✅</td><td>✅</td><td>–</td><td>–</td></tr>
+  <tr><td><code>docs/guide.md</code></td><td>✅</td><td>✅</td><td>❌</td><td>–</td><td>–</td></tr>
+  <tr><td><code>docs/api/endpoints.md</code></td><td>✅</td><td>✅</td><td>❌</td><td>–</td><td>–</td></tr>
+  <tr><td><code>src/index.ts</code></td><td>–</td><td>–</td><td>–</td><td>✅</td><td>✅</td></tr>
+  <tr><td><code>src/api/user.ts</code></td><td>–</td><td>–</td><td>–</td><td>❌</td><td>✅</td></tr>
+</table>
+
+<p>The logic is the same as in <code>.gitignore</code>, and it depends on whether the pattern contains a <code>/</code>:</p>
+<ul>
+  <li><strong>No <code>/</code> in the pattern</strong> (<code>*.md</code>): it matches the file <em>name</em> in any folder. That's why <code>*.md</code> and <code>**/*.md</code> match exactly the same files.</li>
+  <li><strong>A <code>/</code> anywhere in the pattern</strong> (<code>/*.md</code>, <code>src/*.ts</code>): the pattern is tied to the base directory, and a single <code>*</code> covers one folder level only; it never crosses a <code>/</code>. So <code>/*.md</code> means "top level only" and <code>src/*.ts</code> means "directly in <code>src/</code>, not in <code>src/api/</code>".</li>
+  <li><strong><code>**</code></strong> matches any number of folders, including none. At the start of a pattern it changes nothing (<code>**/*.md</code> = <code>*.md</code>); in the middle it's what lets a pattern go into subfolders (<code>src/**/*.ts</code>).</li>
+</ul>
+
+<div class="callout key">
+Prefer <code>**/*.ts</code> over <code>*.ts</code> even though they match the same files. It says "any depth" plainly to anyone reading the rule, and it means the same in nearly every glob tool. Symlinked paths match too.
+</div>
 
 <p>Examples across stacks:</p>
 <table>
@@ -163,6 +196,17 @@ Quick test: if the content <strong>describes how files should look</strong>, it'
     <li>No; rules ignore markdown files</li>
   </ol>
   <div class="explain">A leading <code>/</code> pins the pattern to the base directory. Without it, <code>*.md</code> would match at any depth. <a href="https://code.claude.com/docs/en/memory">Memory → path-specific rules</a></div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">A rule has <code>paths: ["src/*.ts"]</code>. Which of these files trigger it?</p>
+  <ol class="options">
+    <li>Every <code>.ts</code> file in the repo</li>
+    <li>Only <code>src/api/user.ts</code></li>
+    <li>Only <code>src/index.ts</code></li>
+    <li>Both <code>src/</code> files</li>
+  </ol>
+  <div class="explain">The pattern contains a <code>/</code>, so it's tied to the base directory, and the single <code>*</code> can't cross into <code>src/api/</code>. To match both, write <code>src/**/*.ts</code>. Compare with <code>*.ts</code> (no slash), which matches every <code>.ts</code> file at any depth.</div>
 </div>
 
 <div class="quiz" data-answer="D">
@@ -253,7 +297,7 @@ paths:
 
 <div class="ask">
   <span class="label">Stuck or curious?</span>
-  Ask follow-up questions in your own Claude Code session, e.g. <em>"Look at my CLAUDE.md and suggest which sections should become path-scoped rules, with the globs"</em> or <em>"Would <code>paths: ['src/*.ts']</code> match src/api/user.ts?"</em>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Look at my CLAUDE.md and suggest which sections should become path-scoped rules, with the globs"</em> or <em>"Which files in this repo would <code>paths: ['src/*.ts']</code> match?"</em>
 </div>
 
 <div class="pager">

@@ -67,6 +67,9 @@
   <dt>AGENTS.md</dt>
   <dd>The cross-tool instructions file. Claude Code reads it only when no CLAUDE.md or CLAUDE.local.md exists in the working directory or above, unless a CLAUDE.md imports it with <code>@AGENTS.md</code>.</dd>
 
+  <dt>Output style</dt>
+  <dd>A markdown file that changes Claude Code's system prompt for the whole session: role, tone, response format. Custom styles remove the built-in software-engineering instructions unless <code>keep-coding-instructions: true</code>.</dd>
+
   <dt>Rule</dt>
   <dd>A markdown file in <code>.claude/rules/</code>. Without <code>paths</code> it loads at start; with <code>paths</code> it loads when a matching file is touched.</dd>
 

@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 · Output Styles — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 05 · Part II — Guidance</p>
+<h1>Output styles</h1>
+<p class="subtitle">The one guidance feature that edits Claude Code's system prompt itself. It's powerful for changing <em>how</em> Claude responds, and easy to misuse, because a custom style quietly removes the built-in coding instructions.</p>
+<div class="meta"><span>≈ 10 minutes</span><span>7 scenarios + 6 questions</span><span>optional 5-minute terminal task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can explain where an output style sits compared with CLAUDE.md and <code>--append-system-prompt</code>, pick a built-in style for a situation, and write a custom one without accidentally removing the coding instructions. Many people never change the default style, and that's fine. It's still worth knowing what a style changes, because plugins can ship styles too.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>Where it sits in the prompt</h2>
+
+<p>Lesson 03 showed that CLAUDE.md is "delivered as a user message after the system prompt". An output style goes one layer deeper: it changes the <strong>system prompt</strong>, the base instructions that define Claude's role, tone and response format for the whole session
+<span class="sidenote"><a href="https://code.claude.com/docs/en/output-styles">Output styles</a>.</span>.</p>
+
+<table>
+  <tr><th style="width:30%">Mechanism</th><th>What it does to the prompt</th></tr>
+  <tr><td><strong>CLAUDE.md / rules</strong></td><td>Adds a user message <em>after</em> the system prompt. The system prompt is untouched.</td></tr>
+  <tr><td><strong>Output style</strong></td><td>Adds the style's instructions to the system prompt and, for custom styles, <em>removes</em> Claude Code's built-in software-engineering section (unless told not to).</td></tr>
+  <tr><td><strong><code>--append-system-prompt</code></strong></td><td>Appends text to the system prompt and removes nothing. Common in headless/CI runs (lesson 14).</td></tr>
+  <tr><td><strong><code>--system-prompt</code></strong></td><td>Replaces the system prompt entirely (and with it, for example, the git status snapshot).</td></tr>
+</table>
+
+<p>In context terms it's <span class="tag always">Always</span>: the active style's instructions go with every request, survive compaction, and cost nothing when you're on <strong>Default</strong>.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>The built-in styles</h2>
+
+<table>
+  <tr><th style="width:20%">Style</th><th>What changes</th><th style="width:30%">Good for</th></tr>
+  <tr><td><strong>Default</strong></td><td>Nothing: the standard software-engineering system prompt.</td><td>Everyday coding</td></tr>
+  <tr><td><strong>Concise</strong></td><td>Leads with the result; no preamble, no recap.</td><td>Experienced users who read diffs, not prose</td></tr>
+  <tr><td><strong>Proactive</strong></td><td>Starts working right away, makes reasonable assumptions, doesn't switch to plan mode by itself. It does <em>not</em> change your permission mode.</td><td>Well-specified tasks where clarifying questions slow you down</td></tr>
+  <tr><td><strong>Explanatory</strong></td><td>Adds <code>★ Insight</code> blocks explaining implementation choices and codebase patterns.</td><td>Onboarding to an unfamiliar codebase</td></tr>
+  <tr><td><strong>Learning</strong></td><td>Insights, plus it leaves <code>TODO(human)</code> pieces for <em>you</em> to write, then waits.</td><td>Learning a language or framework by doing</td></tr>
+</table>
+
+<p><strong>Switching:</strong> <code>/output-style concise</code> (case-insensitive), <code>/config</code> → Output style, or <code>"outputStyle": "Concise"</code> in a settings file. A mid-session switch applies from your next message.</p>
+
+<div class="callout warn">
+Two details about where the choice is stored:<br>
+1. Choosing a style through <code>/output-style</code> or <code>/config</code> saves it to <strong><code>.claude/settings.local.json</code></strong>. That's personal and per project, not shared with the team.<br>
+2. The <code>outputStyle</code> settings key is <strong>case-sensitive</strong>. <code>"explanatory"</code> doesn't match <code>Explanatory</code> and silently falls back to Default.
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>The catch: <code>keep-coding-instructions</code></h2>
+
+<p>Claude Code's system prompt has a software-engineering section covering scope changes, code comments, and verifying work before calling it done. <strong>A custom output style removes that section by default.</strong> That suits a style that turns Claude Code into something other than a coding agent; it's a trap if you only wanted to change the tone.</p>
+
+<pre><span class="file">~/.claude/output-styles/terse-reviewer.md</span>---
+name: Terse reviewer
+description: Short, direct answers; findings as a numbered list
+keep-coding-instructions: true      <span class="c"># ← keep the built-in SWE section</span>
+---
+Answer in as few words as possible. When reviewing code, list findings
+as a numbered list ordered by severity, each with file:line. Skip praise
+and summaries.</pre>
+
+<table>
+  <tr><th style="width:30%">Field (all optional)</th><th>Meaning</th></tr>
+  <tr><td><code>name</code></td><td>Display name; defaults to the filename</td></tr>
+  <tr><td><code>description</code></td><td>Shown in the picker</td></tr>
+  <tr><td><code>keep-coding-instructions</code></td><td><code>true</code> keeps the built-in software-engineering section. Default <code>false</code>.</td></tr>
+  <tr><td><code>force-for-plugin</code></td><td>Plugin styles only: applied automatically when the plugin is enabled, overriding the user's <code>outputStyle</code></td></tr>
+</table>
+
+<div class="callout key">
+Rule of thumb: if the style is for <strong>coding</strong> work, set <code>keep-coding-instructions: true</code>. Leave it <code>false</code> only when you're deliberately turning Claude Code into a different kind of assistant, such as a data-analysis helper that answers with tables, or a writing assistant.
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>Where custom styles live</h2>
+
+<table>
+  <tr><th style="width:40%">Location</th><th>Notes</th></tr>
+  <tr><td><code>~/.claude/output-styles/*.md</code></td><td>Yours, in every project</td></tr>
+  <tr><td><code>.claude/output-styles/*.md</code></td><td>Project: picked up from every <code>.claude/output-styles/</code> between the working directory and the repo root, and the closest one wins</td></tr>
+  <tr><td>Managed settings directory</td><td>Org-wide</td></tr>
+  <tr><td>A plugin's <code>output-styles/</code></td><td>Shipped with a plugin (lesson 17)</td></tr>
+</table>
+
+<ul>
+  <li><strong>Project beats user</strong> for styles with the same name. Note that skills work the other way round: there, a personal skill beats a project one.</li>
+  <li><strong>Styles are read at startup.</strong> After creating or editing a style file, restart Claude Code.</li>
+  <li><strong>Subagents don't inherit the style.</strong> It applies to the main conversation and forks only. A subagent gets its own system prompt from its definition (lesson 07).</li>
+</ul>
+
+<p><strong>History</strong>, in case you read old posts: output styles were deprecated in v2.0.30 and brought back in v2.0.32. The <code>/output-style</code> command was dropped in v2.1.73 and re-added in v2.1.269. They're a supported feature today.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span>Output style or something else?</h2>
+
+<table>
+  <tr><th style="width:30%">You want…</th><th>Use</th></tr>
+  <tr><td>A different <em>way of responding</em> all session (tone, format, role)</td><td><strong>Output style</strong></td></tr>
+  <tr><td>Claude to <em>know</em> project facts and conventions</td><td><strong>CLAUDE.md</strong> / rules</td></tr>
+  <tr><td>A specific format for <em>one kind of task</em> (changelog entries, incident reports)</td><td><strong>Skill</strong>: costs nothing until used</td></tr>
+  <tr><td>Extra system-prompt text for one scripted or CI run, keeping the defaults</td><td><strong><code>--append-system-prompt</code></strong></td></tr>
+  <tr><td>A guarantee that something happens</td><td><strong>Hook</strong>: a style is guidance too</td></tr>
+</table>
+
+<!-- ====================================================== -->
+<h2><span class="num">6</span>Practice</h2>
+
+<p>Answer before you scroll back up.</p>
+
+<div class="classify" data-options="Output style|CLAUDE.md|Skill|--append-system-prompt">
+  <p class="prompt">Pick the best mechanism for each.</p>
+  <ul>
+    <li data-answer="Output style">You want every answer this week to lead with the result, with no recap at the end.<span class="why">Session-wide response format: the built-in <strong>Concise</strong> style does exactly this.</span></li>
+    <li data-answer="Output style">A junior ML engineer wants Claude to leave small pieces of the training loop for them to write.<span class="why">The built-in <strong>Learning</strong> style leaves <code>TODO(human)</code> sections and waits for you.</span></li>
+    <li data-answer="--append-system-prompt">A CI job runs <code>claude -p</code> to review PR diffs as a security engineer.<span class="why">A one-off persona for a scripted run, keeping the default prompt: <code>--append-system-prompt "You are a security engineer…"</code>.</span></li>
+    <li data-answer="CLAUDE.md">"Our Python services use <code>uv</code>, not pip."<span class="why">A project fact, not a way of responding. It belongs in CLAUDE.md.</span></li>
+    <li data-answer="Skill">Incident write-ups must follow the template: impact, timeline, root cause, actions.<span class="why">A format for one kind of task. As a skill it costs only its description until you write an incident report.</span></li>
+    <li data-answer="Output style">Analysts on your team use Claude Code only to explore warehouse data and want answers as tables plus a one-line takeaway.<span class="why">Turning Claude Code into a different kind of assistant is the custom-style use case. This is also when leaving <code>keep-coding-instructions</code> off makes sense.</span></li>
+    <li data-answer="Output style">Onboarding to an unfamiliar Go service, you want Claude to explain the patterns it notices as it works.<span class="why">The built-in <strong>Explanatory</strong> style adds <code>★ Insight</code> blocks about implementation choices and codebase patterns.</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">You create a custom "friendly tone" style with only <code>name</code> and <code>description</code>. What else changed?</p>
+  <ol class="options">
+    <li>Nothing; styles only add text</li>
+    <li>The built-in coding instructions are gone</li>
+    <li>Your CLAUDE.md is no longer loaded</li>
+    <li>Your permission mode was reset</li>
+  </ol>
+  <div class="explain">Custom styles remove Claude Code's software-engineering section from the system prompt unless the frontmatter has <code>keep-coding-instructions: true</code>. CLAUDE.md and permissions aren't affected. <a href="https://code.claude.com/docs/en/output-styles">Output styles</a></div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">Settings contain <code>"outputStyle": "explanatory"</code>. Which style is active?</p>
+  <ol class="options">
+    <li>Explanatory</li>
+    <li>Learning</li>
+    <li>An error is shown</li>
+    <li>Default</li>
+  </ol>
+  <div class="explain">The settings key is case-sensitive; a value that doesn't match falls back to Default with no error. Write <code>"Explanatory"</code>. (The <code>/output-style</code> command, by contrast, is case-insensitive.)</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">You edit <code>.claude/output-styles/terse.md</code> mid-session, but Claude's answers don't change. Why?</p>
+  <ol class="options">
+    <li>Style files are read only at startup</li>
+    <li>Project styles need managed approval</li>
+    <li>The style must be in <code>~/.claude/</code></li>
+    <li>Styles apply only after compaction</li>
+  </ol>
+  <div class="explain">In the terminal, output style files are read at startup, so restart after creating or editing one. (<em>Switching</em> between already-loaded styles mid-session does apply from the next message.)</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">With the Concise style active, Claude delegates research to a custom subagent. Does the subagent answer concisely?</p>
+  <ol class="options">
+    <li>Yes; every agent inherits the style</li>
+    <li>Only if the subagent uses Haiku</li>
+    <li>No; only the main chat and forks get it</li>
+    <li>Only when it runs in the background</li>
+  </ol>
+  <div class="explain">Output styles apply to the main conversation and forks, not other subagents. A subagent's behaviour comes from its own definition, so put format requirements there or in the delegation prompt.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q"><code>~/.claude/output-styles/review.md</code> and <code>.claude/output-styles/review.md</code> both exist. Which one is used?</p>
+  <ol class="options">
+    <li>The user one</li>
+    <li>The project one</li>
+    <li>Both, concatenated</li>
+    <li>Neither; it's an error</li>
+  </ol>
+  <div class="explain">For output styles, project overrides user on a name clash. Skills are the opposite: a personal skill beats a project one with the same name. Worth remembering because it surprises people.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">You pick Explanatory via <code>/config</code>. A teammate pulls the repo. Do they get Explanatory?</p>
+  <ol class="options">
+    <li>Yes, it's written to CLAUDE.md</li>
+    <li>Yes, it's in <code>.claude/settings.json</code></li>
+    <li>Yes, through your Anthropic account</li>
+    <li>No, it's saved to <code>settings.local.json</code></li>
+  </ol>
+  <div class="explain">Menu choices save to <code>.claude/settings.local.json</code>, which is personal and not committed. To set a team default, put <code>"outputStyle"</code> in the committed <code>.claude/settings.json</code> (and expect pushback: style is usually personal taste).</div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> name the five built-in styles, say what <code>keep-coding-instructions</code> does, and how a style differs from CLAUDE.md in the prompt.</p>
+  <div class="answer">
+    <strong>Built-ins:</strong> Default, Concise, Proactive, Explanatory, Learning.<br>
+    <strong><code>keep-coding-instructions: true</code></strong> keeps Claude Code's built-in software-engineering section, which custom styles remove by default.<br>
+    <strong>Placement:</strong> a style changes the system prompt itself and goes with every request; CLAUDE.md is a user message after the system prompt.
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: feel the difference (≈ 5 min)</h3>
+  <ol>
+    <li>In a repo, ask: <em>"How does error handling work in this project?"</em></li>
+    <li>Run <code>/output-style concise</code> and ask the same question. Compare the length and structure. Then try <code>/output-style explanatory</code>.</li>
+    <li>Create <code>~/.claude/output-styles/terse-reviewer.md</code> from section 3, restart, and select it in <code>/config</code> → Output style. Ask for a review of a recent change.</li>
+    <li>Switch back with <code>/output-style default</code>. Delete the file if you don't want to keep it, and check <code>.claude/settings.local.json</code> to see where your choice was saved.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/output-styles"><strong>Output styles</strong></a> (official docs). It covers the built-ins, custom style frontmatter, and the comparison with CLAUDE.md, <code>--append-system-prompt</code>, skills and subagents. ≈ 5 min.
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Write an output style for our analysts that answers with a table and a one-line takeaway"</em> or <em>"Should this instruction be an output style or a skill?"</em>
+</div>
+
+<div class="pager">
+  <a href="0004-rules.html">← 04 · Rules</a>
+  <span style="color:var(--ink-soft)">Next: 06 · Skills (and what happened to slash commands) →</span>
+</div>
+
+</main>
+</body>
+</html>

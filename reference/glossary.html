@@ -34,6 +34,16 @@
   <dd>Everything the model can see on one request: system prompt, tool definitions, memory files, skill listing, conversation and tool results.
     <span class="avoid">Avoid: "memory" (that's a specific feature, see below)</span></dd>
 
+  <dt>Context rot</dt>
+  <dd>Recall gets worse as the context window fills with tokens, including irrelevant ones. It's the main reason to keep the window focused now that running out is rare.</dd>
+
+  <dt>Compaction</dt>
+  <dd>Replacing the conversation with a summary, either manually (<code>/compact [focus]</code>) or automatically near the limit. Root CLAUDE.md, unscoped rules, auto memory and invoked skills (capped) are re-injected afterwards. Path-scoped rules and nested CLAUDE.md are not.
+    <span class="avoid">Avoid: "clearing" (that's <code>/clear</code>, which starts an empty conversation)</span></dd>
+
+  <dt>System reminder</dt>
+  <dd>Text the harness adds to the context by itself, such as a note that a file changed on disk or commit attribution lines.</dd>
+
   <dt>Guidance</dt>
   <dd>Text the model reads and interprets: CLAUDE.md, rules, skills, subagent prompts. Influences behaviour; guarantees nothing.
     <span class="avoid">Avoid: "config" for these files</span></dd>

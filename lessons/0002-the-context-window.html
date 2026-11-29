@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · The Context Window — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 02 · Part I — The Mental Model</p>
+<h1>The context window</h1>
+<p class="subtitle">What's in it before you type, what fills it as Claude works, how to measure it, and what survives compaction. Losing what doesn't survive is behind most "Claude forgot my rule" reports.</p>
+<div class="meta"><span>≈ 14 minutes</span><span>9 scenarios + 6 questions</span><span>optional 5-minute terminal task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can list what loads at startup, predict what a long session loses when it is compacted, and choose between <code>/clear</code>, <code>/compact</code> and <code>/rewind</code>. Lesson 01 gave every feature a context pattern (always, on demand, isolated, zero). This lesson shows those patterns at work in a real session.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>What the window is, and why it still matters</h2>
+
+<p>The model has no memory between requests. On every turn the harness puts together one big input (system prompt, tool definitions, memory files, the whole conversation so far, every tool result) and sends all of it. That input is the <strong>context window</strong>. Anything not in it on a given turn doesn't exist for Claude on that turn.</p>
+
+<p>Older advice said "the context window is your main constraint, manage it aggressively." The official docs have retired that advice: with 1M-token windows on current models and automatic compaction, actually running out is rare
+<span class="sidenote">From the "What you can stop doing" table in <a href="https://code.claude.com/docs/en/best-practices">Best practices</a>. They still recommend <code>/clear</code> between tasks "for focus and cost".</span>.
+Two reasons to care remain:</p>
+
+<ul>
+  <li><strong>Quality.</strong> Recall gets worse as the token count grows. Anthropic calls this <em>context rot</em>: the model has a limited "attention budget", and every irrelevant token draws on it
+  <span class="sidenote"><a href="https://www.anthropic.com/research/effective-context-engineering-for-ai-agents">Effective context engineering for AI agents</a>: aim for "the smallest possible set of high-signal tokens".</span>. A session full of stale stack traces from a finished task gives worse answers about the next task.</li>
+  <li><strong>Cost.</strong> The whole window is re-sent on every turn. Prompt caching softens this, since the cache lasts about 1 hour on a subscription and about 5 minutes on an API key or cloud provider, but a 400K-token session costs more per turn than a 40K one.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>Before you type anything</h2>
+
+<p>Start <code>claude</code> in a repo and, before your first prompt, the window already holds the items below. The token counts are the docs' illustrative example; your numbers will differ.</p>
+
+<table>
+  <tr><th>Item</th><th style="width:16%">Example tokens</th><th style="width:20%">Pattern</th></tr>
+  <tr><td>System prompt (Claude Code's own instructions + built-in tool definitions)</td><td>4,200</td><td>—</td></tr>
+  <tr><td>Auto memory: <code>MEMORY.md</code> (first 200 lines or 25&nbsp;KB)</td><td>680</td><td><span class="tag always">Always</span></td></tr>
+  <tr><td>Environment info (OS, working directory, date…)</td><td>280</td><td>—</td></tr>
+  <tr><td>MCP tool <em>names</em> (schemas are deferred)</td><td>120</td><td><span class="tag ondemand">On demand</span></td></tr>
+  <tr><td>Skill <em>descriptions</em></td><td>450</td><td><span class="tag ondemand">On demand</span></td></tr>
+  <tr><td><code>~/.claude/CLAUDE.md</code> (user level)</td><td>320</td><td><span class="tag always">Always</span></td></tr>
+  <tr><td>Project <code>CLAUDE.md</code> (+ unscoped rules)</td><td>1,800</td><td><span class="tag always">Always</span></td></tr>
+  <tr><td><strong>Total</strong></td><td><strong>≈ 7,850</strong></td><td></td></tr>
+</table>
+
+<div class="ctx-bar" aria-label="Startup context breakdown">
+  <div class="base" style="width:53.5%">system prompt</div>
+  <div class="always" style="width:8.7%">memory</div>
+  <div class="base" style="width:3.6%"></div>
+  <div class="ondemand" style="width:1.5%"></div>
+  <div class="ondemand" style="width:5.7%"></div>
+  <div class="always" style="width:4.1%"></div>
+  <div class="always" style="width:22.9%">project CLAUDE.md</div>
+</div>
+<p class="ctx-legend">Startup tokens only, to scale. Clay = harness, orange = always-loaded memory, blue = on-demand stubs (MCP names, skill descriptions).</p>
+
+<p>Optional extras that also load at startup: the active output style, any <code>--append-system-prompt</code> text, <code>AGENTS.md</code> when there is no CLAUDE.md, and a git status snapshot (branch, uncommitted changes, recent commits)
+<span class="sidenote"><a href="https://code.claude.com/docs/en/context-window">Context window</a> and <a href="https://code.claude.com/docs/en/how-claude-code-works">How Claude Code works</a>.</span>.</p>
+
+<div class="callout key">
+About 8K tokens is around 4% of a 200K window and under 1% of a 1M window. <strong>Startup is cheap; the conversation is what grows.</strong> The biggest lever is still a short CLAUDE.md, because it's paid on <em>every</em> turn of <em>every</em> session. Only the conversation can grow by hundreds of thousands of tokens.
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>As Claude works</h2>
+
+<p>Each step of the agentic loop adds to the window:</p>
+
+<table>
+  <tr><th style="width:36%">What happens</th><th>What enters context</th></tr>
+  <tr><td>Claude reads a file, runs a command, fetches a URL</td><td>The full tool result. A 3,000-line log read in full stays in the window until compaction.</td></tr>
+  <tr><td>Claude touches a file matching a rule's <code>paths:</code></td><td>That rule's content <span class="tag ondemand">On demand</span></td></tr>
+  <tr><td>Claude works in a subdirectory that has its own CLAUDE.md</td><td>That nested CLAUDE.md <span class="tag ondemand">On demand</span></td></tr>
+  <tr><td>A skill is invoked (by you or Claude)</td><td>The full SKILL.md body</td></tr>
+  <tr><td>Claude needs an MCP tool</td><td>That tool's full schema, loaded via <code>ToolSearch</code></td></tr>
+  <tr><td>A hook returns <code>additionalContext</code> or a block reason</td><td>That text (and nothing else from the hook)</td></tr>
+  <tr><td>A subagent finishes</td><td>Its final summary + a small metadata trailer <span class="tag isolated">Isolated</span></td></tr>
+</table>
+
+<p>The harness also adds text by itself, called <strong>system reminders</strong>. Examples: a note that a file you edited changed on disk, the commit/PR attribution lines, the output-style instructions. You can shape some of them. The <code>attribution</code> setting changes the attribution lines, and <code>includeGitInstructions: false</code> drops the built-in git guidance.</p>
+
+<div class="callout warn">
+Big tool output does most of the damage. One <code>cat</code> of a minified bundle or a full <code>kubectl logs</code> can be larger than everything loaded at startup. Ask for narrow reads ("grep the error lines", "last 200 lines"), or send noisy investigations to a subagent so the output stays in <em>its</em> window.
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>Measuring it: <code>/context</code></h2>
+
+<table>
+  <tr><th style="width:24%">Command</th><th>What it shows</th></tr>
+  <tr><td><code>/context</code></td><td>A coloured grid of current usage by category (system, memory files, skills, MCP tools, messages, free space), plus suggestions for cutting it down. It warns when a memory file is over the size limit.</td></tr>
+  <tr><td><code>/context all</code></td><td>Also lists <em>which</em> CLAUDE.md, rule and auto-memory files actually loaded. The docs suggest this to confirm your CLAUDE.md is being picked up.</td></tr>
+  <tr><td><code>/usage</code></td><td>Token spend broken down by skill, subagent, plugin and MCP server. Use it for "what is costing me?" rather than "what is in the window right now?"</td></tr>
+  <tr><td><code>/memory</code></td><td>Opens the loaded memory files for editing.</td></tr>
+</table>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span>The controls: clear, compact, rewind</h2>
+
+<table>
+  <tr><th style="width:26%">Command</th><th>What it does</th><th style="width:28%">Use when</th></tr>
+  <tr><td><code>/clear [name]</code></td><td>Starts a fresh conversation with an empty window (startup items reload). The old one is kept and labelled for <code>/resume</code>, e.g. <code>/clear oauth-migration</code>.</td><td>Switching to an unrelated task.</td></tr>
+  <tr><td><code>/compact [focus]</code></td><td>Replaces the conversation with a summary. The focus text steers it, e.g. <code>/compact focus on the API changes</code>.</td><td>Same task, the session is long, and you want to keep the thread.</td></tr>
+  <tr><td><code>/rewind</code> → "Summarize from here"</td><td>A <em>targeted</em> compaction: summarizes only part of the conversation. Also opens with <code>Esc Esc</code> on an empty prompt.</td><td>One side quest bloated the session but the rest is worth keeping word for word.</td></tr>
+  <tr><td><code>/btw &lt;question&gt;</code></td><td>Asks a side question without adding it to the history.</td><td>Quick "what does this flag do?" questions.</td></tr>
+  <tr><td><code>/autocompact [auto|&lt;tokens&gt;]</code></td><td>Sets how full the window gets before auto-compaction starts, e.g. <code>/autocompact 500k</code>.</td><td>You'd rather compact earlier than the default.</td></tr>
+</table>
+
+<p><strong>Auto-compaction</strong> runs by itself as the window nears its limit. Two details are worth knowing
+<span class="sidenote"><a href="https://code.claude.com/docs/en/context-window">Context window</a> and <a href="https://code.claude.com/docs/en/commands">Commands</a>.</span>:</p>
+<ul>
+  <li><strong>Thrashing.</strong> If one huge file or output fills the window again right after every summary, auto-compaction gives up after a few attempts with a "thrashing" error. The fix is to stop re-reading the huge thing, not to compact again.</li>
+  <li><strong>Idle compaction.</strong> With the 1-hour subscription cache, a session idle above about 200K tokens is compacted shortly before the cache expires. So coming back after a long break can mean you return to a summary instead of the full history.</li>
+</ul>
+
+<p>You can steer every compaction, not just manual ones, with a section in CLAUDE.md. The heading is free-form because the compactor "matches on intent":</p>
+<pre><span class="file">CLAUDE.md</span>## Compact instructions
+When summarizing, keep: the failing test names, the exact error
+messages, and any decision we made about the database schema.
+Drop: exploratory file listings and resolved stack traces.</pre>
+
+<div class="callout warn">
+<code>/compact</code> isn't free. Summarizing means sending the whole long conversation once more, so on a large session it is a big request. If the next task is unrelated, <code>/clear</code> is cheaper <em>and</em> gives a cleaner result.
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">6</span>What survives compaction</h2>
+
+<p>This is the part people get wrong. After compaction the conversation is a summary, but not everything is <em>summarized</em>. Some items are reloaded from disk exactly as they were, and some only come back when triggered again:</p>
+
+<table>
+  <tr><th>Item</th><th style="width:44%">After compaction</th></tr>
+  <tr><td>System prompt, output style</td><td>Unchanged (never part of the conversation)</td></tr>
+  <tr><td>Project-root CLAUDE.md, unscoped rules</td><td><strong>Re-injected</strong> from disk</td></tr>
+  <tr><td>Auto memory</td><td><strong>Re-injected</strong></td></tr>
+  <tr><td>Skill descriptions</td><td><strong>Rebuilt</strong></td></tr>
+  <tr><td>The plan from plan mode</td><td><strong>Re-injected</strong></td></tr>
+  <tr><td>Git status snapshot</td><td><strong>Refreshed</strong></td></tr>
+  <tr><td>Recently used files</td><td>Up to the <strong>5 most recently modified</strong> files Claude read or edited are re-read. Any over 5,000 tokens come back as a path only.</td></tr>
+  <tr><td>Invoked skill bodies</td><td><strong>Re-injected</strong>, capped at 5,000 tokens per skill and 25,000 total (oldest dropped first)</td></tr>
+  <tr><td>Path-scoped rules, nested CLAUDE.md</td><td><strong>Summarized away.</strong> They come back only when a matching file is touched again.</td></tr>
+  <tr><td>Hook-added context</td><td>Summarized. <code>SessionStart</code> hooks with the <code>compact</code> matcher re-run.</td></tr>
+  <tr><td>Background commands and subagents</td><td>Keep running</td></tr>
+</table>
+
+<p>Three practical consequences:</p>
+<ol>
+  <li><strong>A rule that must hold all session shouldn't be path-scoped.</strong> If "never hard-code project IDs" disappears after compaction until Claude happens to open a <code>.tf</code> file again, either drop its <code>paths:</code> or move the line into the root CLAUDE.md.</li>
+  <li><strong>Put the important part of a long skill at the top.</strong> A 12K-token SKILL.md comes back after compaction at 5K tokens.</li>
+  <li><strong>Context that must survive compaction belongs in a <code>SessionStart</code> hook with the <code>compact</code> matcher</strong>, e.g. one that re-prints the current ticket or environment. Lesson 10 builds one.</li>
+</ol>
+
+<p>Sessions follow similar logic. <code>claude --resume</code> restores the history from the <em>last compaction summary onward</em>, not the full original transcript
+<span class="sidenote"><a href="https://code.claude.com/docs/en/sessions">Sessions</a>. Lesson 12 covers resume, fork and rewind in depth.</span>.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">7</span>Practice</h2>
+
+<p>Answer before you scroll back up.</p>
+
+<div class="classify" data-options="Re-injected|Summarized away|Unchanged">
+  <p class="prompt">A long session auto-compacts. What happens to each of these?</p>
+  <ul>
+    <li data-answer="Re-injected">The project-root <code>CLAUDE.md</code>.<span class="why">Root CLAUDE.md is re-read from disk after compaction, so edits you made to it mid-session show up too.</span></li>
+    <li data-answer="Summarized away"><code>.claude/rules/helm.md</code> with <code>paths: ["charts/**"]</code>, loaded an hour ago.<span class="why">Path-scoped rules are not re-injected. They reload only when Claude touches a matching file again.</span></li>
+    <li data-answer="Re-injected">A rule in <code>.claude/rules/style.md</code> with no <code>paths:</code>.<span class="why">Unscoped rules load at startup like CLAUDE.md and are re-injected the same way.</span></li>
+    <li data-answer="Summarized away"><code>services/billing/CLAUDE.md</code>, loaded when Claude worked in that folder.<span class="why">Nested CLAUDE.md files load on demand, so like path-scoped rules they're summarized and come back only when Claude works there again.</span></li>
+    <li data-answer="Unchanged">The system prompt and the active output style.<span class="why">They aren't part of the conversation, so compaction never touches them.</span></li>
+    <li data-answer="Summarized away">The <code>additionalContext</code> a <code>UserPromptSubmit</code> hook injected earlier.<span class="why">Hook output is conversation content, so it gets summarized. Only <code>SessionStart</code> hooks with the <code>compact</code> matcher re-run.</span></li>
+    <li data-answer="Re-injected">The body of a <code>/release-checklist</code> skill you invoked earlier.<span class="why">Invoked skill bodies are re-injected, capped at 5,000 tokens per skill and 25,000 tokens total.</span></li>
+    <li data-answer="Re-injected">The plan you approved in plan mode.<span class="why">The plan is re-injected so Claude keeps following it after compaction.</span></li>
+    <li data-answer="Summarized away">Twenty minutes of discussion about naming the new API endpoints.<span class="why">Ordinary conversation is exactly what compaction summarizes. Decisions you need word for word belong in a file, or in a "Compact instructions" section that tells the summary to keep them.</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">With no MCP tool used yet, which item is <em>not</em> in context at startup?</p>
+  <ol class="options">
+    <li>Every skill's description</li>
+    <li>Every MCP tool's name</li>
+    <li>Every MCP tool's full schema</li>
+    <li>The project-root CLAUDE.md</li>
+  </ol>
+  <div class="explain">MCP tool definitions are deferred: only names (and server instructions) load at start, and <code>ToolSearch</code> loads a full schema when Claude needs it. Skill descriptions and root CLAUDE.md load at startup. <a href="https://code.claude.com/docs/en/context-window">Context window</a></div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">You finished a Terraform refactor and are moving to an unrelated Python bug. Best move?</p>
+  <ol class="options">
+    <li><code>/clear</code></li>
+    <li><code>/compact</code></li>
+    <li><code>/context</code></li>
+    <li>Keep the same session going</li>
+  </ol>
+  <div class="explain">For unrelated work you don't want a summary of the old task; you want an empty window. <code>/clear</code> is also cheaper, because <code>/compact</code> re-sends the long conversation to summarize it. <code>/context</code> only measures. The old session stays available through <code>/resume</code>. <a href="https://code.claude.com/docs/en/best-practices">Best practices</a></div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">After an auto-compaction, Claude starts hard-coding GCP project IDs again, which a rule forbids. What's the most likely cause?</p>
+  <ol class="options">
+    <li>Compaction deletes all rule files</li>
+    <li>The rule is path-scoped</li>
+    <li>CLAUDE.md is never reloaded</li>
+    <li>The output style was reset</li>
+  </ol>
+  <div class="explain">Path-scoped rules are summarized away and return only when a matching file is touched again. Unscoped rules and root CLAUDE.md <em>are</em> re-injected, and nothing is deleted from disk. Fix: drop <code>paths:</code> or move the line to root CLAUDE.md. <a href="https://code.claude.com/docs/en/context-window">Context window</a></div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">Auto-compaction keeps failing with a "thrashing" error. What's going on?</p>
+  <ol class="options">
+    <li>Your CLAUDE.md file is too long</li>
+    <li>Too many skills are installed</li>
+    <li>The prompt cache has expired</li>
+    <li>A huge output refills the window</li>
+  </ol>
+  <div class="explain">Thrashing means one huge file or tool output fills the window again right after each summary, so compaction stops after a few attempts. Stop re-reading the huge thing: read part of it, grep it, or hand it to a subagent. <a href="https://code.claude.com/docs/en/context-window">Context window</a></div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">Your <code>/deploy-runbook</code> skill is about 12,000 tokens. After compaction, what's the risk?</p>
+  <ol class="options">
+    <li>It is removed from the skill list</li>
+    <li>It must be installed again</li>
+    <li>Only 5,000 tokens of it come back</li>
+    <li>Nothing; skills are never compacted</li>
+  </ol>
+  <div class="explain">Invoked skill bodies are re-injected but capped at 5,000 tokens per skill (25,000 total). Keep skills short, put the critical steps at the top, and move reference material into supporting files the skill links to. Skill <em>descriptions</em> are rebuilt, so the skill stays listed. <a href="https://code.claude.com/docs/en/context-window">Context window</a></div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">According to the current docs, why still <code>/clear</code> between unrelated tasks?</p>
+  <ol class="options">
+    <li>Focus and cost</li>
+    <li>You'll run out of tokens</li>
+    <li>CLAUDE.md stops loading</li>
+    <li>Hooks stop firing</li>
+  </ol>
+  <div class="explain">With 1M windows and auto-compaction, running out is rare; the docs retired "manage context aggressively." But irrelevant tokens still hurt recall (context rot), and every turn re-sends the whole window. <a href="https://code.claude.com/docs/en/best-practices">Best practices</a></div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> list what is in the context window before your first prompt, and name three things that do <em>not</em> come back exactly after compaction.</p>
+  <div class="answer">
+    <strong>Startup:</strong> system prompt + built-in tools, environment info, auto memory (MEMORY.md), user and project CLAUDE.md + unscoped rules, skill descriptions, MCP tool names. Optionally: output style, appended system prompt, git status.<br>
+    <strong>Not restored as-is:</strong> path-scoped rules, nested CLAUDE.md, hook-added context, the conversation itself (summarized), large files (path only), long skill bodies (cut to 5K tokens).
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: watch it fill up and empty (≈ 5 min)</h3>
+  <ol>
+    <li>In a real repo, start <code>claude</code> and run <code>/context all</code>. Note the total, and check that the memory files you expect are listed.</li>
+    <li>Ask: <em>"Read the three largest source files in this repo."</em> Run <code>/context</code> again and see how much "Messages" grew.</li>
+    <li>Run <code>/compact keep only the names of the files you read</code>, then <code>/context</code>. Compare the totals, and see that the memory rows are back at their startup size.</li>
+    <li>Run <code>/clear</code>. It should match your step 1 numbers.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/context-window"><strong>Explore the context window</strong></a> (official docs). It has an interactive timeline of a sample session showing what loads when, and the full "what survives compaction" list. ≈ 10 min.
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Run /context and explain which rows I could shrink, and how"</em> or <em>"Which of my rules would be lost after compaction?"</em>. Keep the <a href="../reference/feature-map.html">feature-map cheat sheet</a> open while you work.
+</div>
+
+<div class="pager">
+  <a href="0001-the-map.html">← 01 · The Map</a>
+  <span style="color:var(--ink-soft)">Next: 03 · CLAUDE.md, AGENTS.md &amp; auto memory →</span>
+</div>
+
+</main>
+</body>
+</html>

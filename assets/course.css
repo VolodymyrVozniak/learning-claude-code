@@ -266,11 +266,18 @@ td code { white-space: nowrap; }
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
+  color: var(--ink);
+  background: var(--code-bg);
   white-space: nowrap;
   overflow: hidden;
   padding: 0 0.3rem;
+  border-right: 1px solid var(--paper);
 }
+.ctx-bar > .always   { background: var(--tag-always-bg);   color: var(--tag-always-fg); }
+.ctx-bar > .ondemand { background: var(--tag-ondemand-bg); color: var(--tag-ondemand-fg); }
+.ctx-bar > .isolated { background: var(--tag-isolated-bg); color: var(--tag-isolated-fg); }
+.ctx-bar > .base     { background: var(--accent-soft);     color: var(--accent); }
+.ctx-bar > .free     { background: transparent;            color: var(--ink-soft); }
 .ctx-legend { font-family: var(--sans); font-size: 0.7rem; color: var(--ink-soft); }
 
 /* ---------- Task / hands-on ---------- */

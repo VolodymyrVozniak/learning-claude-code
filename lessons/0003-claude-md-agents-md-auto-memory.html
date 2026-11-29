@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 · CLAUDE.md, AGENTS.md &amp; Auto Memory — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 03 · Part II — Guidance</p>
+<h1>CLAUDE.md, AGENTS.md &amp; auto memory</h1>
+<p class="subtitle">Where memory files live, exactly when each one loads, how AGENTS.md fits in, what Claude writes down by itself, and what belongs in none of them.</p>
+<div class="meta"><span>≈ 15 minutes</span><span>9 scenarios + 6 questions</span><span>optional 5-minute terminal task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can predict which memory files are in context for a given working directory, set up a repo that works for both CLAUDE.md and AGENTS.md tools, and decide where a new instruction belongs. If you've written CLAUDE.md files for a while, skim sections 1–2. Sections 3–6 cover the newer behaviour and the gotchas.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>Two memory systems</h2>
+
+<p>"Memory" in Claude Code means two different things
+<span class="sidenote"><a href="https://code.claude.com/docs/en/memory">Memory</a>. The table follows the docs' own comparison.</span>:</p>
+
+<table>
+  <tr><th style="width:22%"></th><th>CLAUDE.md files</th><th>Auto memory</th></tr>
+  <tr><td><strong>Who writes it</strong></td><td>You (and your team)</td><td>Claude</td></tr>
+  <tr><td><strong>Contains</strong></td><td>Instructions and conventions</td><td>Learnings and patterns Claude noticed</td></tr>
+  <tr><td><strong>Scope</strong></td><td>Org, user, project or local</td><td>Per repository, shared across its worktrees, on this machine only</td></tr>
+  <tr><td><strong>In context</strong></td><td><span class="tag always">Always</span> (or on demand for subdirectories)</td><td><span class="tag always">Always</span>: first 200 lines / 25&nbsp;KB of <code>MEMORY.md</code></td></tr>
+</table>
+
+<div class="callout key">
+Both are <strong>guidance</strong>. The docs call them "context, not enforced configuration". CLAUDE.md content isn't even part of the system prompt: it is "delivered as a user message after the system prompt". If something must never happen, it belongs in a hook or a <code>permissions.deny</code> rule (lessons 09–10).
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>Where CLAUDE.md files live</h2>
+
+<table>
+  <tr><th style="width:16%">Scope</th><th>Location</th><th style="width:26%">Shared with</th></tr>
+  <tr><td><strong>Managed</strong></td><td>Linux/WSL <code>/etc/claude-code/CLAUDE.md</code> · macOS <code>/Library/Application Support/ClaudeCode/CLAUDE.md</code> · Windows <code>C:\Program Files\ClaudeCode\CLAUDE.md</code></td><td>Everyone in the org; can't be excluded</td></tr>
+  <tr><td><strong>User</strong></td><td><code>~/.claude/CLAUDE.md</code></td><td>Only you, every project</td></tr>
+  <tr><td><strong>Project</strong></td><td><code>./CLAUDE.md</code> <em>or</em> <code>./.claude/CLAUDE.md</code></td><td>The team, via git</td></tr>
+  <tr><td><strong>Local</strong></td><td><code>./CLAUDE.local.md</code> (add it to <code>.gitignore</code>)</td><td>Only you, this project</td></tr>
+</table>
+
+<p>They are <strong>concatenated, not overridden</strong>. Every file that applies is loaded, from broadest to most specific, so a project instruction appears <em>after</em> a user instruction. If the two disagree, Claude sees both. Nothing silently wins, so fix the conflict instead of counting on order.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>When each one loads</h2>
+
+<p>Take this monorepo, with <code>claude</code> started in <code>services/api/</code>:</p>
+
+<pre><span class="file">repo layout</span>repo/
+├── CLAUDE.md                 <span class="c"># ancestor   → loaded at launch</span>
+├── CLAUDE.local.md           <span class="c"># ancestor   → loaded at launch, right after CLAUDE.md</span>
+└── services/
+    ├── CLAUDE.md             <span class="c"># ancestor   → loaded at launch</span>
+    ├── api/                  <span class="c"># ← you are here (cwd)</span>
+    │   ├── CLAUDE.md         <span class="c"># cwd        → loaded at launch</span>
+    │   └── handlers/
+    │       └── CLAUDE.md     <span class="c"># below cwd  → on demand</span>
+    └── web/
+        └── CLAUDE.md         <span class="c"># sibling    → never (not above or below cwd)</span></pre>
+
+<ul>
+  <li><strong>At launch:</strong> CLAUDE.md and CLAUDE.local.md in the working directory <em>and every directory above it</em>, ordered from the filesystem root down, so the closest one is read last.</li>
+  <li><strong>On demand:</strong> files in subdirectories <em>below</em> the working directory load once Claude reads, writes or edits a file there. A Bash <code>cat</code> or <code>head</code> counts as a read. They don't appear under "Memory files" in <code>/context</code>; instead a <code>Loaded &lt;path&gt;</code> line appears in the terminal.</li>
+  <li><strong>Never:</strong> sibling directories, and directories added with <code>--add-dir</code>. The latter load only if you set <code>CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1</code>.</li>
+</ul>
+
+<p>Other details worth knowing
+<span class="sidenote"><a href="https://code.claude.com/docs/en/memory">Memory → How CLAUDE.md files load</a>.</span>:</p>
+<ul>
+  <li><strong>Size.</strong> Aim for under 200 lines per file. Claude Code warns at startup and in <code>/status</code> when files are too long. Launch-time files load in full up to 4&nbsp;MiB; a file above that is skipped entirely. On-demand files have a per-file character limit (40,000 characters with a 200K window, more with 1M); past it, Claude gets the start plus a note to Read the rest.</li>
+  <li><strong>HTML comments are stripped.</strong> Block-level <code>&lt;!-- … --&gt;</code> comments never reach the model, which makes them handy for notes to human maintainers. Comments inside code blocks are kept.</li>
+  <li><strong>Monorepo noise.</strong> If another team's CLAUDE.md gets picked up and isn't relevant to you, exclude it in settings: <code>"claudeMdExcludes": ["**/other-team/CLAUDE.md"]</code>. The arrays merge across settings layers. Managed CLAUDE.md can't be excluded.</li>
+  <li><strong>After compaction</strong> (lesson 02): the project-root file is re-read from disk; nested ones come back on demand only.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span><code>@</code> imports</h2>
+
+<pre><span class="file">CLAUDE.md</span>See @README.md for the project overview and @package.json for scripts.
+
+# Additional instructions
+- Git workflow: @docs/git-instructions.md
+- My personal notes: @~/.claude/my-project-notes.md</pre>
+
+<ul>
+  <li>Paths resolve <strong>relative to the file that contains the import</strong>, not your working directory. Absolute and <code>~</code> paths work too.</li>
+  <li>Imports can nest up to <strong>four hops</strong> deep.</li>
+  <li>They aren't parsed inside <code>`code spans`</code> or fenced blocks, so use backticks to mention a path without importing it. Escape spaces with a backslash: <code>@Design\ Docs/api.md</code>.</li>
+  <li>The first import that points outside the project shows a one-time approval dialog. If you decline, external imports stay disabled for that project.</li>
+</ul>
+
+<div class="callout warn">
+<strong>Imports don't save context.</strong> The imported file loads together with the file that imports it, at the same time and in full. Imports help you <em>organise</em> files. To <em>defer</em> content, use a path-scoped rule (lesson 04) or a skill (lesson 06).
+</div>
+
+<p>A useful pattern: a gitignored <code>CLAUDE.local.md</code> exists in only one worktree. To share personal project notes across worktrees, keep them in your home directory and import them with <code>@~/…</code>, as above.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span>AGENTS.md</h2>
+
+<p>AGENTS.md is the cross-tool instructions file that many other coding agents read. Claude Code has read it natively since v2.1.277, with one rule: <strong>CLAUDE.md wins if both exist</strong>
+<span class="sidenote"><a href="https://code.claude.com/docs/en/memory">Memory → AGENTS.md</a>. Default setting: "Project instructions" = <code>claude-md-or-agents-md</code>.</span>.</p>
+
+<table>
+  <tr><th>The repo has…</th><th style="width:42%">Claude reads</th></tr>
+  <tr><td><code>AGENTS.md</code> and no CLAUDE.md / CLAUDE.local.md in cwd or above</td><td><code>AGENTS.md</code></td></tr>
+  <tr><td><code>AGENTS.md</code> <em>and</em> a CLAUDE.md or CLAUDE.local.md in cwd or above</td><td>The CLAUDE.md files only</td></tr>
+  <tr><td>A CLAUDE.md that contains <code>@AGENTS.md</code></td><td>Both: CLAUDE.md with AGENTS.md inlined</td></tr>
+</table>
+
+<div class="callout warn">
+<strong>Gotcha:</strong> creating a personal <code>CLAUDE.local.md</code> in an AGENTS.md-only repo <em>stops AGENTS.md from loading</em>, because CLAUDE.local.md counts as "has CLAUDE.md". Your user-level <code>~/.claude/CLAUDE.md</code>, managed CLAUDE.md and <code>.claude/rules/</code> don't count; they load alongside AGENTS.md.
+</div>
+
+<p><strong>The portable setup</strong> for a repo shared with people who use other agents: keep the common instructions in AGENTS.md and make CLAUDE.md a thin wrapper.</p>
+<pre><span class="file">CLAUDE.md</span>@AGENTS.md
+
+## Claude Code only
+- Use the `tf-plan-review` skill before proposing Terraform changes.</pre>
+
+<p>A symlink (<code>ln -s AGENTS.md CLAUDE.md</code>) also works, but avoid it on Windows. Claude Code does <em>not</em> read <code>AGENTS.local.md</code>, <code>AGENTS.override.md</code> or anything under <code>.agents/</code>. You can change the behaviour in <code>/config</code> → <strong>Project instructions</strong>: <code>claude-md-or-agents-md</code> (default), <code>claude-md-and-agents-md</code>, <code>claude-md</code>, or <code>managed-only</code>.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">6</span>Auto memory: what Claude writes down</h2>
+
+<pre><span class="file">~/.claude/projects/&lt;project&gt;/memory/</span>MEMORY.md            <span class="c"># index, one line per memory → first 200 lines / 25 KB load at start</span>
+staging-cluster.md   <span class="c"># topic files → Claude reads them on demand</span>
+review-feedback.md</pre>
+
+<ul>
+  <li><strong>On by default</strong> in local sessions. Turn it off in <code>/memory</code>, per project with <code>{"autoMemoryEnabled": false}</code>, or with <code>CLAUDE_CODE_DISABLE_AUTO_MEMORY=1</code>.</li>
+  <li><strong>One per repository.</strong> The <code>&lt;project&gt;</code> folder is derived from the git repo, so every worktree and subdirectory shares it. It lives on <em>this machine only</em>: it isn't committed, and teammates never see it.</li>
+  <li><strong>"Remember X" goes here</strong>, not to CLAUDE.md. If you want the team to get it, say "add this to CLAUDE.md". The old <code>#</code> quick-memory shortcut was removed in v2.0.70.</li>
+  <li><strong>Subagents don't get it</strong> (forks are the exception). A subagent can have its own memory through the <code>memory:</code> frontmatter field (lesson 07).</li>
+</ul>
+
+<p>Review it now and then: <code>/memory</code> opens the folder. Auto memory is plain markdown, and a wrong "learning" in it will mislead Claude in every session until you delete it.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">7</span>What to write, and what to leave out</h2>
+
+<p>The current best-practices page has a one-question test for every line: <em>"Could it find this by reading the code? Would it actually go and look? If both are yes, leave it out."</em>
+<span class="sidenote"><a href="https://code.claude.com/docs/en/best-practices">Best practices</a>, including the "What you can stop doing" table.</span></p>
+
+<table>
+  <tr><th style="width:50%">Keep in CLAUDE.md</th><th>Move elsewhere or delete</th></tr>
+  <tr><td>Commands that aren't obvious: <code>make test-integration</code> needs <code>docker compose up db</code> first</td><td>Architecture tours and folder listings: Claude reads the repo</td></tr>
+  <tr><td>Conventions Claude got wrong more than once: "pnpm, not npm"</td><td>Conventions for one file type → <strong>path-scoped rule</strong></td></tr>
+  <tr><td>Context it can't see: "the <code>legacy/</code> API is frozen; customers depend on its quirks"</td><td>Multi-step procedures → <strong>skill</strong></td></tr>
+  <tr><td>How to check work: "run <code>pytest -x tests/unit</code> before saying you're done"</td><td>"NEVER do X" lines that must hold → <strong>hook / deny rule</strong></td></tr>
+</table>
+
+<div class="callout key">
+Retired advice: <strong>IMPORTANT / ALL CAPS</strong> emphasis. On current models it makes Claude over-apply the instruction. The docs' rule of thumb: "If you keep adding emphasis to a CLAUDE.md line and Claude still misses it, that's a sign the line belongs in a hook."
+</div>
+
+<p>Useful tools: <code>/init</code> writes a starter CLAUDE.md, or suggests improvements to an existing one. It also migrates <code>.cursorrules</code>, <code>.cursor/rules/</code> and <code>.github/copilot-instructions.md</code>. <code>/doctor prompt-audit</code> checks your CLAUDE.md, AGENTS.md, rules, skills and agents for stale or conflicting content.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">8</span>Practice</h2>
+
+<p>Answer before you scroll back up.</p>
+
+<div class="classify" data-options="Project CLAUDE.md|CLAUDE.local.md|User CLAUDE.md|Managed CLAUDE.md|Auto memory|Not a memory file">
+  <p class="prompt">Where does each of these belong?</p>
+  <ul>
+    <li data-answer="Project CLAUDE.md">"Use <code>uv run</code>, never bare <code>python</code>; the venv isn't activated." Applies to everyone on the repo.<span class="why">A team-wide convention Claude can't infer and keeps getting wrong. It goes in the committed project file.</span></li>
+    <li data-answer="CLAUDE.local.md">"My local Postgres listens on port 5433, not 5432."<span class="why">Personal <em>and</em> specific to this project: the gitignored local file. (If this repo relies on AGENTS.md alone, remember the gotcha: put it in a <code>@~/</code> import instead.)</span></li>
+    <li data-answer="User CLAUDE.md">"Keep answers short and skip the recap at the end," for every project you work on.<span class="why">A personal preference across all projects: <code>~/.claude/CLAUDE.md</code>.</span></li>
+    <li data-answer="Managed CLAUDE.md">Security wants every engineer's Claude to know "customer data never leaves the EU region."<span class="why">Org-wide guidance that individuals can't exclude goes in the managed file, deployed by IT. Pair it with managed <em>settings</em> if it must be enforced.</span></li>
+    <li data-answer="Auto memory">You type: <em>"remember that the staging cluster is gke-stg-2."</em><span class="why">"Remember…" requests go to auto memory by default. Say "add this to CLAUDE.md" if the team should get it too.</span></li>
+    <li data-answer="Not a memory file">"<code>src/</code> holds the source code and <code>tests/</code> holds the tests."<span class="why">Claude can see this by reading the repo, and will. By the docs' test it should be left out.</span></li>
+    <li data-answer="Not a memory file">"Run <code>terraform fmt</code> after every edit to a <code>.tf</code> file, no exceptions."<span class="why">"Every time, no exceptions" means enforcement: a PostToolUse hook. Memory files are requests.</span></li>
+    <li data-answer="Not a memory file">A 25-step checklist for cutting a model release.<span class="why">A procedure used now and then → a skill. It costs only its description until invoked, instead of 25 lines on every turn.</span></li>
+    <li data-answer="Project CLAUDE.md">"The <code>billing-v1</code> API is frozen; external customers depend on its quirks. Don't 'fix' them."<span class="why">Important context Claude can't learn from the code. Here a project CLAUDE.md line (or a path-scoped rule on that folder) is the right tool.</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">You run <code>claude</code> in <code>repo/services/api/</code>. Which CLAUDE.md files load at launch?</p>
+  <ol class="options">
+    <li>Only <code>services/api/CLAUDE.md</code></li>
+    <li>The cwd one plus every ancestor's</li>
+    <li>Every CLAUDE.md in the whole repo</li>
+    <li>Only the repo-root <code>CLAUDE.md</code></li>
+  </ol>
+  <div class="explain">At launch Claude Code walks <em>up</em> from the working directory: <code>services/api/</code>, <code>services/</code>, <code>repo/</code>. Files <em>below</em> cwd load on demand; siblings like <code>services/web/</code> never load. <a href="https://code.claude.com/docs/en/memory">Memory</a></div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">A repo has only <code>AGENTS.md</code>. You add a gitignored <code>CLAUDE.local.md</code> with one personal line. What happens?</p>
+  <ol class="options">
+    <li>Both files are loaded together</li>
+    <li>AGENTS.md wins, so your file is ignored</li>
+    <li>Claude asks you which one to use</li>
+    <li>AGENTS.md stops being loaded</li>
+  </ol>
+  <div class="explain">CLAUDE.local.md counts as "has CLAUDE.md", and by default CLAUDE.md files replace AGENTS.md. Fix: create a CLAUDE.md with <code>@AGENTS.md</code> as the first line, or switch Project instructions to <code>claude-md-and-agents-md</code>. <a href="https://code.claude.com/docs/en/memory">Memory → AGENTS.md</a></div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q"><code>~/.claude/CLAUDE.md</code> says "4-space indent"; the project's says "2-space indent". What does Claude get?</p>
+  <ol class="options">
+    <li>Both, with the project line later</li>
+    <li>Only the project line</li>
+    <li>Only the user line</li>
+    <li>A startup error about the conflict</li>
+  </ol>
+  <div class="explain">Memory files are concatenated, not overridden: broadest first, most specific last. Claude sees a contradiction and has to choose, so remove the conflict rather than relying on order. <a href="https://code.claude.com/docs/en/memory">Memory</a></div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">You move 300 lines of API conventions into <code>docs/api.md</code> and replace them with <code>@docs/api.md</code>. Context saved per turn?</p>
+  <ol class="options">
+    <li>All 300 lines</li>
+    <li>About half, since imports are compressed</li>
+    <li>None</li>
+    <li>All of it, until Claude opens the file</li>
+  </ol>
+  <div class="explain">Imported files load together with the file that imports them. To defer the content, use a rule with <code>paths:</code> for the API folder, or a skill. <a href="https://code.claude.com/docs/en/memory">Memory → imports</a></div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">A teammate clones the repo and opens a fresh session. Do they get what <em>your</em> Claude learned in auto memory?</p>
+  <ol class="options">
+    <li>Yes, it is committed with the repo</li>
+    <li>No, it's local to your machine</li>
+    <li>Yes, through your Anthropic account</li>
+    <li>Only if they're on the same branch</li>
+  </ol>
+  <div class="explain">Auto memory lives in <code>~/.claude/projects/&lt;project&gt;/memory/</code>. It's shared across worktrees of that repo, but only on your machine. Anything the team needs belongs in CLAUDE.md. <a href="https://code.claude.com/docs/en/memory">Memory → auto memory</a></div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q"><code>packages/billing/CLAUDE.md</code> sits below your cwd. Claude runs <code>head packages/billing/invoice.py</code> via Bash. What happens?</p>
+  <ol class="options">
+    <li>Nothing; only the Read tool triggers it</li>
+    <li>It loads only after <code>/clear</code></li>
+    <li>That CLAUDE.md loads now</li>
+    <li>It was already loaded at launch</li>
+  </ol>
+  <div class="explain">Subdirectory memory files load when Claude reads, writes or edits a file there, and a Bash <code>cat</code>/<code>head</code> counts as a read. You'll see a <code>Loaded …</code> line in the terminal; it won't be under "Memory files" in <code>/context</code>. <a href="https://code.claude.com/docs/en/memory">Memory</a></div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> name the four CLAUDE.md scopes and where each lives, the rule for when AGENTS.md is read, and where auto memory is stored.</p>
+  <div class="answer">
+    <strong>Scopes:</strong> managed (<code>/etc/claude-code/CLAUDE.md</code> on Linux), user (<code>~/.claude/CLAUDE.md</code>), project (<code>./CLAUDE.md</code> or <code>./.claude/CLAUDE.md</code>), local (<code>./CLAUDE.local.md</code>, gitignored). Concatenated broad → specific; cwd + ancestors at launch, subdirectories on demand.<br>
+    <strong>AGENTS.md:</strong> read only when no CLAUDE.md / CLAUDE.local.md exists in cwd or above, unless CLAUDE.md imports it with <code>@AGENTS.md</code>.<br>
+    <strong>Auto memory:</strong> <code>~/.claude/projects/&lt;project&gt;/memory/MEMORY.md</code> + topic files; first 200 lines / 25 KB at start; machine-local, shared across worktrees.
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: see what loads, and when (≈ 5 min)</h3>
+  <ol>
+    <li>In a repo, start <code>claude</code> and run <code>/context all</code>. Check the "Memory files" list against section 3: which ancestors were picked up?</li>
+    <li>Create <code>scratch/CLAUDE.md</code> with one line: <code>- When discussing files in this folder, start your answer with 🦉</code>. Add <code>scratch/notes.txt</code> with any text.</li>
+    <li>Restart and ask <em>"What's in scratch/notes.txt?"</em>. Watch for the <code>Loaded …scratch/CLAUDE.md</code> line and the 🦉. Run <code>/context all</code>: the file isn't under "Memory files".</li>
+    <li>Run <code>/memory</code> and open the auto memory folder. Read <code>MEMORY.md</code>: is everything in it still true?</li>
+    <li>Delete <code>scratch/</code>.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/memory"><strong>How Claude remembers your project</strong></a> (official docs). It covers the full loading rules, the AGENTS.md table, auto memory and a troubleshooting section ("Claude isn't following my CLAUDE.md"). ≈ 15 min.
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Audit my CLAUDE.md with the 'could you find this by reading the code?' test and suggest what to cut"</em> or <em>"Which memory files would load if I started you in this subdirectory?"</em>
+</div>
+
+<div class="pager">
+  <a href="0002-the-context-window.html">← 02 · The context window</a>
+  <span style="color:var(--ink-soft)">Next: 04 · Rules: .claude/rules/ →</span>
+</div>
+
+</main>
+</body>
+</html>

@@ -61,6 +61,12 @@
   <dt>Memory file</dt>
   <dd>A CLAUDE.md, CLAUDE.local.md or (when no CLAUDE.md exists) AGENTS.md that the harness loads into context. Separate from <em>auto memory</em>, the notes Claude writes for itself.</dd>
 
+  <dt>Auto memory</dt>
+  <dd>Notes Claude writes for itself in <code>~/.claude/projects/&lt;project&gt;/memory/</code>. The <code>MEMORY.md</code> index (first 200 lines / 25 KB) loads at start; topic files load on demand. Machine-local, shared across a repo's worktrees.</dd>
+
+  <dt>AGENTS.md</dt>
+  <dd>The cross-tool instructions file. Claude Code reads it only when no CLAUDE.md or CLAUDE.local.md exists in the working directory or above, unless a CLAUDE.md imports it with <code>@AGENTS.md</code>.</dd>
+
   <dt>Rule</dt>
   <dd>A markdown file in <code>.claude/rules/</code>. Without <code>paths</code> it loads at start; with <code>paths</code> it loads when a matching file is touched.</dd>
 

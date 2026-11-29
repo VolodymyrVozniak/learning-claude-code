@@ -77,6 +77,9 @@
   <dd>A directory with a <code>SKILL.md</code>: instructions (and optional supporting files) that the model or the user invokes on demand.
     <span class="avoid">Avoid: "custom command" (commands were merged into skills)</span></dd>
 
+  <dt>Dynamic context injection</dt>
+  <dd>The <code>!`command`</code> syntax in a SKILL.md: the harness runs the command when the skill is invoked and pastes its output in before Claude sees the skill.</dd>
+
   <dt>Subagent</dt>
   <dd>A separately-prompted Claude instance with its own context window, tools and model, which returns only a summary to its parent.
     <span class="avoid">Avoid: "agent" alone (ambiguous with Claude Code itself)</span></dd>

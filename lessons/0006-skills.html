@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 · Skills (and What Happened to Slash Commands) — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 06 · Part III — Capabilities</p>
+<h1>Skills (and what happened to slash commands)</h1>
+<p class="subtitle">A folder with a SKILL.md: a playbook or reference that costs one line of context until it's used. This lesson covers who can invoke it, what it costs, arguments, shell injection, and running it in its own context.</p>
+<div class="meta"><span>≈ 15 minutes</span><span>8 scenarios + 7 questions</span><span>optional 7-minute terminal task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can write a skill that takes arguments and pulls live data with <code>!`cmd`</code>, choose the right invocation setting for it, and predict its context cost before and after compaction. If you've written skills before, skim sections 1–2; sections 4–7 cover the details people get wrong.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>Skills and commands are now one thing</h2>
+
+<p>"<strong>Custom commands have been merged into skills.</strong>" A file at <code>.claude/commands/deploy.md</code> and a folder at <code>.claude/skills/deploy/SKILL.md</code> both create <code>/deploy</code>, and both support the same frontmatter (commands lack only <code>name</code> and <code>paths</code>)
+<span class="sidenote"><a href="https://code.claude.com/docs/en/skills">Skills</a>. The old <code>/slash-commands</code> doc URL now serves the skills page.</span>.</p>
+
+<table>
+  <tr><th style="width:30%"></th><th><code>.claude/commands/x.md</code></th><th><code>.claude/skills/x/SKILL.md</code></th></tr>
+  <tr><td>Creates <code>/x</code></td><td>Yes</td><td>Yes. <strong>Wins</strong> if both exist</td></tr>
+  <tr><td>Claude can invoke it on its own</td><td>Yes (now)</td><td>Yes</td></tr>
+  <tr><td>Supporting files and scripts</td><td>No</td><td>Yes</td></tr>
+  <tr><td>Subfolders</td><td><code>frontend/component.md</code> → <code>/frontend:component</code></td><td>One folder per skill</td></tr>
+  <tr><td>Status</td><td>Still works; legacy</td><td>Preferred for new work</td></tr>
+</table>
+
+<div class="callout warn">
+Since the merge, <strong>Claude can run your old commands without you typing them</strong>. If a legacy command has side effects (deploys, migrations), add <code>disable-model-invocation: true</code> to its frontmatter.
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>Anatomy and locations</h2>
+
+<pre><span class="file">.claude/skills/tf-plan-review/</span>tf-plan-review/
+├── SKILL.md            <span class="c"># required: frontmatter + instructions</span>
+├── reference.md        <span class="c"># loaded only if SKILL.md points Claude to it</span>
+└── scripts/
+    └── summarize.py    <span class="c"># executed, never loaded into context</span></pre>
+
+<table>
+  <tr><th style="width:18%">Where</th><th>Path</th><th style="width:30%">Notes</th></tr>
+  <tr><td>Enterprise</td><td><code>.claude/skills/</code> in the managed settings dir</td><td>Wins name clashes</td></tr>
+  <tr><td>Personal</td><td><code>~/.claude/skills/&lt;name&gt;/</code></td><td>Beats project</td></tr>
+  <tr><td>Project</td><td><code>.claude/skills/&lt;name&gt;/</code></td><td>Found in the start directory <em>and every parent up to the repo root</em></td></tr>
+  <tr><td>Nested</td><td><code>&lt;subdir&gt;/.claude/skills/</code></td><td>Lazy: loads when Claude first works in <code>&lt;subdir&gt;</code></td></tr>
+  <tr><td>Plugin</td><td><code>&lt;plugin&gt;/skills/&lt;name&gt;/</code></td><td>Namespaced <code>/plugin:skill</code>, so never clashes</td></tr>
+</table>
+
+<p>Skill folders are <strong>watched</strong>, so edits apply without a restart (<code>/reload-skills</code> forces a re-scan). That's unlike output styles, which are read at startup only. Name clashes resolve <strong>enterprise → personal → project</strong>, which is the reverse of output styles (lesson 05).</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>What a skill costs</h2>
+
+<p>Skills use <strong>progressive disclosure</strong> in three levels
+<span class="sidenote">From the <a href="https://agentskills.io/specification">Agent Skills spec</a> plus the Claude Code specifics on the <a href="https://code.claude.com/docs/en/skills">Skills</a> page.</span>:</p>
+
+<table>
+  <tr><th style="width:24%">Level</th><th>When it loads</th><th style="width:30%">Cost</th></tr>
+  <tr><td><strong>1. Listing</strong>: name + description</td><td>Every turn, so Claude knows the skill exists</td><td>~100 tokens; description capped at 1,536 characters</td></tr>
+  <tr><td><strong>2. Body</strong>: SKILL.md</td><td>When invoked; it enters the conversation as one message and stays there</td><td>Keep it under ~500 lines / 5K tokens</td></tr>
+  <tr><td><strong>3. Resources</strong>: other files</td><td>Only if Claude reads them; scripts run without loading</td><td>Zero until used</td></tr>
+</table>
+
+<ul>
+  <li><strong>The listing has a budget</strong> of 1% of the context window. If you install too many skills, the descriptions of the <em>least-used</em> skills are dropped first. Their names stay, but Claude has less to match on, so they trigger less reliably.</li>
+  <li><strong>The body is loaded once.</strong> Claude Code doesn't re-read SKILL.md on later turns; invoking it again with the same content adds only a short "already loaded" note.</li>
+  <li><strong>After compaction</strong>, the latest invocation of each skill comes back with its first 5,000 tokens (25,000 tokens across all skills). Put the critical instructions at the top.</li>
+  <li><strong>Check costs</strong> with <code>/skills</code> (press <code>t</code> to sort by tokens), <code>/skill-doctor</code> (cost and usage per skill), and the Skills row of <code>/context</code>.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>Who can invoke it</h2>
+
+<table>
+  <tr><th style="width:32%">Frontmatter</th><th>You (<code>/name</code>)</th><th>Claude on its own</th><th style="width:30%">In context before use</th></tr>
+  <tr><td>(default)</td><td>Yes</td><td>Yes</td><td>Description</td></tr>
+  <tr><td><code>disable-model-invocation: true</code></td><td>Yes</td><td><strong>No</strong></td><td><strong>Nothing</strong></td></tr>
+  <tr><td><code>user-invocable: false</code></td><td><strong>No</strong> (hidden from <code>/</code>)</td><td>Yes</td><td>Description</td></tr>
+</table>
+
+<ul>
+  <li><strong><code>disable-model-invocation: true</code></strong> is for anything with side effects: deploys, secret rotation, sending messages. As a bonus it costs zero context until you type it.</li>
+  <li><strong><code>user-invocable: false</code></strong> is for background <em>reference</em> knowledge, such as "our dbt style guide", which Claude should apply when relevant but which makes no sense as a menu command.</li>
+  <li><strong>Position matters.</strong> <code>/deploy staging</code> at the <em>start</em> of a message runs the skill. "go ahead and /deploy to staging" in the middle of a message only gives Claude permission to run it for that message. You can chain up to six skills at the start: <code>/lint-rules /review fix the auth module</code>.</li>
+  <li>Skills you didn't write (a teammate's or a plugin's) can be turned off or hidden for yourself in the <code>/skills</code> menu, which writes <code>skillOverrides</code> to <code>settings.local.json</code>. Permission rules can also block them: <code>Skill(deploy *)</code> in <code>deny</code>.</li>
+</ul>
+
+<div class="callout key">
+For a skill Claude should pick up on its own, <strong>the description is the trigger</strong>. Say <em>what it does</em> and <em>when to use it</em>, with the words users actually type: "Review a terraform plan for destructive changes. Use when asked to check, review or summarize a plan." If it fires too often, make the description narrower or turn off model invocation.
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span>Arguments and live data</h2>
+
+<pre><span class="file">.claude/skills/fix-issue/SKILL.md</span>---
+description: Fix a GitHub issue end to end. Use when asked to fix or
+  work on a specific issue number.
+argument-hint: "[issue-number] [priority]"
+disable-model-invocation: true
+allowed-tools: Bash(gh issue view *)
+---
+## Context
+- Current branch: !`git branch --show-current`
+- Open PRs: !`gh pr list --author @me --limit 5`
+
+## Task
+Read issue #$0 with `gh issue view $0`, then fix it (priority: $1).
+Write a failing test first, then the fix.
+Run `${CLAUDE_SKILL_DIR}/scripts/check.sh` before you finish.</pre>
+
+<table>
+  <tr><th style="width:30%">Placeholder</th><th>Becomes</th></tr>
+  <tr><td><code>$ARGUMENTS</code></td><td>Everything after the command name. If the body has no placeholder, Claude Code appends <code>ARGUMENTS: …</code> for you.</td></tr>
+  <tr><td><code>$0</code>, <code>$1</code>… / <code>$ARGUMENTS[0]</code></td><td>Positional arguments, <strong>counted from 0</strong>: <code>$0</code> is the <em>first</em>. Shell-style quoting: <code>/x "two words" b</code> → <code>$0</code>=<code>two words</code>.</td></tr>
+  <tr><td><code>$name</code></td><td>Named arguments declared in <code>arguments:</code> frontmatter</td></tr>
+  <tr><td><code>${CLAUDE_SKILL_DIR}</code></td><td>The skill's folder, for bundled scripts</td></tr>
+</table>
+
+<p><strong><code>!`command`</code> is dynamic context injection.</strong> The <em>harness</em> runs the command when the skill is invoked, <em>before Claude sees anything</em>, and pastes the output in place of the placeholder. Use a fenced block opened with <code>```!</code> for several lines. Details:</p>
+<ul>
+  <li>If a command fails, the whole invocation is aborted (<code>Shell command failed for pattern …</code>).</li>
+  <li>Commands go through your permission rules; a <code>deny</code> match aborts.</li>
+  <li>Admins can turn the feature off with <code>"disableSkillShellExecution": true</code>, usually in managed settings.</li>
+</ul>
+
+<div class="callout warn">
+<strong><code>allowed-tools</code> pre-approves; it does not restrict.</strong> It skips permission prompts for the listed tools during the turn that invokes the skill, and the grant ends at your next message. Every other tool stays available. To take tools <em>away</em>, use <code>disallowed-tools</code>.
+</div>
+
+<p>Other per-skill fields worth knowing: <code>model</code> and <code>effort</code> (for the rest of the turn), <code>hooks</code> (registered on invocation and kept for the rest of the session), and <code>paths</code> (globs that limit when the skill activates, in the same format as rules).</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">6</span><code>context: fork</code>: running a skill in its own window</h2>
+
+<pre><span class="file">.claude/skills/pr-summary/SKILL.md</span>---
+description: Summarize the current pull request
+context: fork
+agent: Explore               <span class="c"># subagent type; default general-purpose</span>
+allowed-tools: Bash(gh *)
+---
+- Diff: !`gh pr diff`
+- Comments: !`gh pr view --comments`
+
+Summarize what changed, what reviewers asked for, and what's still open.</pre>
+
+<ul>
+  <li>Claude Code starts a <strong>subagent</strong> of the <code>agent</code> type and gives it the rendered skill as its task. <strong>It doesn't see your conversation</strong>; despite the name, it isn't a fork of your chat. Only its result comes back to you, so the cost is isolated, as for subagents in lesson 01.</li>
+  <li>It runs <strong>in the background</strong> by default; <code>background: false</code> makes you wait for the result. In <code>-p</code> mode and the SDK it always waits.</li>
+  <li>Edits made by a backgrounded fork aren't covered by <code>/rewind</code>.</li>
+  <li>Use it only for skills with <strong>explicit task instructions</strong>. A guidelines-only skill ("our naming conventions") in a fork has no task to do and returns nothing useful.</li>
+</ul>
+
+<p>The reverse setup is a subagent that preloads skills through its <code>skills:</code> field. Then the subagent's own prompt drives the work, and the skills' full content is injected when it starts. Lesson 07 compares the two.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">7</span>Portability</h2>
+
+<p>Claude Code skills follow the open <a href="https://agentskills.io/specification">Agent Skills</a> format, so the same folder can work in other tools. But claude.ai uploads, the Skills API and the packaging script accept <strong>only six fields</strong>: <code>name</code>, <code>description</code>, <code>license</code>, <code>compatibility</code>, <code>metadata</code>, <code>allowed-tools</code>. Any Claude Code–only field (<code>argument-hint</code>, <code>context</code>, <code>disable-model-invocation</code>…) is a hard error there. The spec also requires <code>name</code> (lowercase, digits and hyphens, at most 64 characters). If a skill must work everywhere, keep its frontmatter to those six fields.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">8</span>Practice</h2>
+
+<p>Answer before you scroll back up.</p>
+
+<div class="classify" data-options="Default|disable-model-invocation: true|user-invocable: false|context: fork">
+  <p class="prompt">Which frontmatter setting fits each skill best?</p>
+  <ul>
+    <li data-answer="disable-model-invocation: true"><code>/deploy-prod</code>: builds, pushes and rolls out to the production cluster.<span class="why">Side effects you must control. Only you should start it, and as a bonus it costs nothing in context until you do.</span></li>
+    <li data-answer="user-invocable: false">Your team's dbt modelling conventions, which Claude should apply whenever it writes models.<span class="why">Reference knowledge, not an action. Claude can invoke it when relevant; a <code>/dbt-conventions</code> menu entry would be pointless.</span></li>
+    <li data-answer="context: fork">Audit 300 notebooks for hard-coded credentials and return only the list of findings.<span class="why">Lots of noisy reading, with a short result you want back. A fork runs it in a separate window.</span></li>
+    <li data-answer="Default"><code>/tf-plan-review</code>: you type it sometimes, and Claude should also use it whenever someone asks to "check the plan".<span class="why">Both you and Claude should be able to invoke it, and it has no dangerous side effects. That's the default.</span></li>
+    <li data-answer="disable-model-invocation: true"><code>/rotate-secrets</code>: rotates service credentials in the cloud secret manager.<span class="why">Irreversible and external. Never let the model decide on its own to run it.</span></li>
+    <li data-answer="user-invocable: false">Internal REST API error-format guidelines that apply whenever Claude writes a handler.<span class="why">Guidelines Claude applies by itself; there's nothing for you to "run". (A path-scoped rule would also work here; see lesson 04.)</span></li>
+    <li data-answer="context: fork">Summarize the last 2,000 lines of CI logs for the failing pipeline and report the root cause.<span class="why">The logs would flood your conversation. A forked skill reads them in its own window and returns the diagnosis.</span></li>
+    <li data-answer="Default"><code>/commit-msg</code>: writes a commit message from the staged diff; fine if Claude uses it on its own.<span class="why">Harmless and useful in both directions, so the default fits.</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">A skill's body says "Fix issue $1 with priority $2". You type <code>/fix-issue 123 high</code>. What does Claude get?</p>
+  <ol class="options">
+    <li>"Fix issue 123 with priority high"</li>
+    <li>"Fix issue /fix-issue with priority 123"</li>
+    <li>"Fix issue high with priority " (empty)</li>
+    <li>An error about missing arguments</li>
+  </ol>
+  <div class="explain">Positional arguments count from 0: <code>$0</code>=<code>123</code>, <code>$1</code>=<code>high</code>, and <code>$2</code> doesn't exist. Write <code>$0</code> and <code>$1</code>, or use named arguments. <a href="https://code.claude.com/docs/en/skills">Skills → string substitutions</a></div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">A skill has <code>allowed-tools: Bash(gh *)</code>. What does that do?</p>
+  <ol class="options">
+    <li>Limits Claude to <code>gh</code> commands only</li>
+    <li>Skips prompts for <code>gh</code> while it runs</li>
+    <li>Permanently allows <code>gh</code> in settings</li>
+    <li>Blocks every tool except Bash</li>
+  </ol>
+  <div class="explain"><code>allowed-tools</code> pre-approves the listed tools for the turn that invokes the skill; the grant ends at your next message. It doesn't remove other tools; use <code>disallowed-tools</code> for that.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">Who runs <code>!`git diff HEAD`</code> in a SKILL.md, and when?</p>
+  <ol class="options">
+    <li>The harness, before Claude sees the skill</li>
+    <li>Claude, through the Bash tool, when it decides to</li>
+    <li>A hook, after the turn finishes</li>
+    <li>Nobody; it's documentation for humans</li>
+  </ol>
+  <div class="explain">Dynamic context injection runs at render time. Claude receives the command's output in place of the placeholder, never the command itself. If the command fails, the invocation is aborted.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">What context does a skill with <code>disable-model-invocation: true</code> use before you invoke it?</p>
+  <ol class="options">
+    <li>Its full body, on every turn</li>
+    <li>Its name and description</li>
+    <li>Only its name</li>
+    <li>Nothing</li>
+  </ol>
+  <div class="explain">With model invocation off, the description isn't listed at all; Claude doesn't need it to decide anything. The body loads when you type <code>/name</code>.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q"><code>.claude/commands/deploy.md</code> and <code>.claude/skills/deploy/SKILL.md</code> both exist. What does <code>/deploy</code> run?</p>
+  <ol class="options">
+    <li>The command</li>
+    <li>The skill</li>
+    <li>Both, one after the other</li>
+    <li>Neither; there's a name clash</li>
+  </ol>
+  <div class="explain">On a name clash, a skill beats a legacy command file. (Across scopes: enterprise beats personal beats project; plugin skills are namespaced and never clash.)</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">A skill uses <code>context: fork</code> and contains only naming conventions, no task. What happens when it runs?</p>
+  <ol class="options">
+    <li>The conventions apply to your main chat</li>
+    <li>It loads them into every subagent</li>
+    <li>The subagent has no task; little useful comes back</li>
+    <li>Claude Code refuses to load the skill</li>
+  </ol>
+  <div class="explain">A forked skill's content <em>is</em> the subagent's task, and the subagent can't see your conversation. Guidelines with no instructions give it nothing to do. Use <code>context: fork</code> only for skills with explicit steps.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">You upload a Claude Code skill with <code>argument-hint</code> in its frontmatter to claude.ai. What happens?</p>
+  <ol class="options">
+    <li>It's rejected: unexpected key</li>
+    <li>The field is silently ignored</li>
+    <li>It works the same as in Claude Code</li>
+    <li>It's converted into a description</li>
+  </ol>
+  <div class="explain">Outside Claude Code, only the six Agent Skills spec fields are accepted; anything else is a hard error (<code>Unexpected key(s) in SKILL.md frontmatter</code>). Inside Claude Code, unknown fields are ignored silently.</div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> the three invocation settings and what each costs before use; what <code>!`cmd`</code>, <code>allowed-tools</code> and <code>context: fork</code> each do.</p>
+  <div class="answer">
+    <strong>Default:</strong> you + Claude, description in context. <strong><code>disable-model-invocation: true</code>:</strong> only you, nothing in context. <strong><code>user-invocable: false</code>:</strong> only Claude, description in context.<br>
+    <strong><code>!`cmd`</code>:</strong> the harness runs it at invocation and pastes the output in; failure aborts.<br>
+    <strong><code>allowed-tools</code>:</strong> pre-approves tools for the invoking turn; doesn't restrict.<br>
+    <strong><code>context: fork</code>:</strong> runs the rendered skill as a subagent's task, in its own window, without your conversation; background by default.
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: a skill with arguments and live data (≈ 7 min)</h3>
+  <ol>
+    <li>Create <code>~/.claude/skills/what-changed/SKILL.md</code>:
+<pre>---
+description: Summarize uncommitted changes and flag risks. Use when
+  asked what changed or for a commit message.
+argument-hint: "[focus]"
+---
+## Current changes
+!`git diff HEAD --stat`
+
+Summarize the changes above in three bullets, focusing on: $ARGUMENTS.
+Then list any risks. If there are no changes, say so.</pre></li>
+    <li>In a repo with uncommitted changes, type <code>/what-changed tests</code>. No restart is needed, since skill folders are watched.</li>
+    <li>Now just ask <em>"what did I change?"</em>. Claude should invoke the skill on its own, matching the description.</li>
+    <li>Add <code>disable-model-invocation: true</code> and ask "what did I change?" again. Claude can no longer use the skill on its own, and its description has left the listing (compare the Skills row of <code>/context</code> before and after). <code>/what-changed</code> still works.</li>
+    <li>Delete the folder, or keep it.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/skills"><strong>Extend Claude with skills</strong></a> (official docs). It has the full frontmatter table, string substitutions, dynamic context injection, <code>context: fork</code> and troubleshooting. ≈ 20 min.
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Turn the release steps in our README into a skill with the right invocation setting"</em> or <em>"Which of my installed skills cost the most in the listing, and do any have weak descriptions?"</em>
+</div>
+
+<div class="pager">
+  <a href="0005-output-styles.html">← 05 · Output styles</a>
+  <span style="color:var(--ink-soft)">Next: 07 · Subagents →</span>
+</div>
+
+</main>
+</body>
+</html>

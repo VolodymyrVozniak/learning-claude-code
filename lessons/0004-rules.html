@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>04 · Rules: .claude/rules/ — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 04 · Part II — Guidance</p>
+<h1>Rules: <code>.claude/rules/</code></h1>
+<p class="subtitle">CLAUDE.md split into topic files, optionally scoped to file globs. One frontmatter field, two loading modes, and a few gotchas that make a rule load always, or never.</p>
+<div class="meta"><span>≈ 13 minutes</span><span>8 scenarios + 6 questions</span><span>optional 7-minute terminal task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can write a path-scoped rule whose globs match what you intend, predict when it enters context, and choose between a rule, a nested CLAUDE.md and a skill. Rules are guidance, like CLAUDE.md: they shape what Claude does but guarantee nothing.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>What a rule is</h2>
+
+<p>A rule is a markdown file of instructions in a <code>rules/</code> folder. Claude Code finds every <code>.md</code> file there <strong>recursively</strong>, so subfolders are fine
+<span class="sidenote">Rules were added in v2.0.64. <a href="https://code.claude.com/docs/en/memory">Memory → Organize rules with .claude/rules/</a></span>:</p>
+
+<pre><span class="file">.claude/rules/</span>.claude/rules/
+├── git.md                    <span class="c"># no paths → loads at launch, like CLAUDE.md</span>
+├── testing.md                <span class="c"># paths: **/*.test.ts → loads when a test file is touched</span>
+├── infra/
+│   ├── terraform.md          <span class="c"># paths: **/*.tf</span>
+│   └── docker.md             <span class="c"># paths: **/Dockerfile, **/compose*.yaml</span>
+└── data/
+    └── dbt.md                <span class="c"># paths: models/**/*.sql</span></pre>
+
+<table>
+  <tr><th style="width:38%">Location</th><th>Scope</th></tr>
+  <tr><td><code>.claude/rules/</code> (project, committed)</td><td>The team</td></tr>
+  <tr><td><code>~/.claude/rules/</code> (user)</td><td>You, in every project. Loaded <em>before</em> project rules.</td></tr>
+  <tr><td><code>&lt;subdir&gt;/.claude/rules/</code> (nested)</td><td>Loads on demand when Claude works in that subdirectory, like a nested CLAUDE.md</td></tr>
+</table>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>Two loading modes</h2>
+
+<table>
+  <tr><th style="width:24%">Rule</th><th>Enters context</th><th style="width:22%">Pattern</th></tr>
+  <tr><td><strong>No <code>paths:</code></strong></td><td>At launch, with the same priority as <code>.claude/CLAUDE.md</code>. Re-injected after compaction.</td><td><span class="tag always">Always</span></td></tr>
+  <tr><td><strong>With <code>paths:</code></strong></td><td>When Claude uses Read, Write or Edit on a matching file, or reads a single matching file through Bash (<code>cat</code>, <code>head</code>). Summarized away by compaction; comes back on the next match.</td><td><span class="tag ondemand">On demand</span></td></tr>
+</table>
+
+<p>An unscoped rule is simply a piece of CLAUDE.md in its own file. It's useful for organising (one owner per file, smaller diffs) but saves no context. Path-scoped rules are the reason the feature exists: knowledge that costs nothing until Claude works on the files it applies to.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>The only frontmatter field: <code>paths</code></h2>
+
+<pre><span class="file">.claude/rules/frontend/components.md</span>---
+paths:
+  - "src/**/*.{ts,tsx}"
+---
+# Component conventions
+- Function components only; props interface named `&lt;Name&gt;Props`.
+- Co-locate tests as `&lt;Name&gt;.test.tsx`.</pre>
+
+<ul>
+  <li><strong><code>paths</code> is the only field a rule reads.</strong> Every other field (<code>description</code>, <code>globs</code>, <code>alwaysApply</code>…) is <em>silently ignored</em>. The frontmatter is removed before the rule is added to context.</li>
+  <li>It accepts a YAML list or a comma-separated string. <strong>Brace expansion</strong> works: <code>"src/**/*.{ts,tsx}"</code>. The budget is 1,000 expanded patterns or 4&nbsp;MiB per rule.</li>
+  <li>The docs describe no negation syntax, so don't rely on <code>!pattern</code>. To leave files out, write narrower positive globs.</li>
+</ul>
+
+<div class="callout warn">
+<strong>Two ways a "scoped" rule ends up always loaded:</strong><br>
+1. <strong>Cursor-style frontmatter.</strong> A rule ported from <code>.cursor/rules</code> with <code>globs:</code> instead of <code>paths:</code> has no <code>paths</code> as far as Claude Code is concerned, so it loads in every session.<br>
+2. <strong>Broken YAML.</strong> If the frontmatter can't be parsed, the rule loads <em>as if it had no <code>paths</code></em>. There is no error in the UI; run <code>claude --debug</code> to see the parse failure.
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>Writing globs that match</h2>
+
+<p>Globs are relative to a <strong>base directory</strong>. For project rules that's the directory containing the rule's <code>.claude</code> folder; for a nested <code>services/api/.claude/rules/</code> it's <code>services/api/</code>. For user rules in <code>~/.claude/rules/</code>, it's the session's working directory.</p>
+
+<table>
+  <tr><th style="width:30%">Pattern</th><th>Matches</th></tr>
+  <tr><td><code>**/*.ts</code></td><td><code>.ts</code> files anywhere under the base</td></tr>
+  <tr><td><code>*.md</code></td><td><code>.md</code> files <em>anywhere</em> under the base, not just the top level</td></tr>
+  <tr><td><code>/*.md</code></td><td><code>.md</code> files <em>directly in</em> the base only</td></tr>
+  <tr><td><code>src/**/*</code></td><td>Everything under <code>src/</code></td></tr>
+  <tr><td><code>src/components/*.tsx</code></td><td><code>.tsx</code> files directly in that folder, not in its subfolders</td></tr>
+</table>
+
+<p>Note the second and third rows: unlike in some glob tools, a bare <code>*.md</code> matches at any depth, and a leading <code>/</code> is what pins it to the top level
+<span class="sidenote">Pattern table from <a href="https://code.claude.com/docs/en/memory">Memory → path-specific rules</a>.</span>. Symlinked paths match too.</p>
+
+<p>Examples across stacks:</p>
+<table>
+  <tr><th style="width:36%">Team</th><th><code>paths:</code></th></tr>
+  <tr><td>TypeScript tests</td><td><code>"**/*.{test,spec}.{ts,tsx}"</code></td></tr>
+  <tr><td>Kubernetes / Helm</td><td><code>"charts/**", "k8s/**/*.yaml"</code></td></tr>
+  <tr><td>Terraform</td><td><code>"**/*.tf", "**/*.tfvars"</code></td></tr>
+  <tr><td>Analytics (dbt)</td><td><code>"models/**/*.sql", "models/**/*.yml"</code></td></tr>
+  <tr><td>ML training code</td><td><code>"training/**/*.py", "configs/**/*.yaml"</code></td></tr>
+</table>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span>Order, conflicts and sharing</h2>
+
+<ul>
+  <li><strong>No overriding.</strong> User rules load before project rules, but the docs say neither overrides the other and conflicts are "resolved arbitrarily". As with CLAUDE.md, fix contradictions; don't count on order.</li>
+  <li><strong>Sharing through symlinks.</strong> <code>ln -s ~/team-claude-rules .claude/rules/shared</code> works. A target <em>outside</em> the working directory counts as an external import: you get the approval dialog, and after that <strong>only rules without <code>paths</code> load from it</strong>. Symlinks to network paths aren't followed. For real cross-repo sharing, a plugin (lesson 17) is the better tool.</li>
+  <li><strong>Setting sources.</strong> If <code>project</code> is left out of <code>--setting-sources</code> (common in headless/CI runs), project rules are skipped.</li>
+  <li><strong><code>--add-dir</code></strong> directories load their unscoped rules only with <code>CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1</code>, and never their <code>paths</code> rules.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">6</span>Rule, nested CLAUDE.md, or skill?</h2>
+
+<p>All three can keep content out of context until it's needed. They differ in <em>what</em> triggers them:</p>
+
+<table>
+  <tr><th style="width:24%"></th><th>Triggered by</th><th style="width:38%">Best for</th></tr>
+  <tr><td><strong>Path-scoped rule</strong></td><td>Touching a file that matches a glob, in any folder</td><td>Conventions for a <em>file type</em> that cuts across folders: tests, Dockerfiles, migrations</td></tr>
+  <tr><td><strong>Nested CLAUDE.md</strong></td><td>Touching any file under one directory</td><td>Context about one <em>area</em> of a monorepo, owned by the team that owns the folder</td></tr>
+  <tr><td><strong>Skill</strong></td><td>You (<code>/name</code>) or Claude matching its description to the task</td><td>A <em>procedure</em> to carry out: "review the plan", "cut a release"</td></tr>
+</table>
+
+<div class="callout key">
+Quick test: if the content <strong>describes how files should look</strong>, it's a rule. If it <strong>describes steps to do</strong>, it's a skill. A rule must hold all session, even after compaction? Then remove <code>paths:</code> or move it to CLAUDE.md (lesson 02). And if it must <em>never</em> be broken, use a hook.
+</div>
+
+<p><strong>Debugging what loaded:</strong> <code>/context all</code> lists the memory files loaded at launch, so an unscoped rule should be there. On-demand files are harder to see (nested CLAUDE.md files, for example, aren't listed under "Memory files"). The reliable tool is the <code>InstructionsLoaded</code> hook event: it fires each time a CLAUDE.md or rule file loads, which gives you a log of what loaded and when (lesson 10). For a quick manual check, use a marker instruction, as in the task below.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">7</span>Practice</h2>
+
+<p>Answer before you scroll back up. Assume <code>claude</code> runs at the repo root.</p>
+
+<div class="classify" data-options="At launch|On demand|Never">
+  <p class="prompt">When does each rule enter Claude's context?</p>
+  <ul>
+    <li data-answer="At launch"><code>.claude/rules/git.md</code> with no frontmatter.<span class="why">No <code>paths</code> means it loads at launch, with the same priority as <code>.claude/CLAUDE.md</code>.</span></li>
+    <li data-answer="On demand"><code>.claude/rules/infra/terraform.md</code> with <code>paths: ["**/*.tf"]</code>.<span class="why">Path-scoped and discovered recursively, so the subfolder is fine. It loads when Claude reads or edits a <code>.tf</code> file.</span></li>
+    <li data-answer="At launch">A rule ported from Cursor whose frontmatter is <code>globs: "**/*.py"</code> and <code>alwaysApply: false</code>.<span class="why">Both fields are silently ignored. Without <code>paths</code>, it loads in every session.</span></li>
+    <li data-answer="At launch">A rule with <code>paths:</code> whose YAML has a tab-indentation error.<span class="why">Frontmatter that fails to parse makes the rule load as if it had no <code>paths</code>. <code>claude --debug</code> shows the parse failure.</span></li>
+    <li data-answer="At launch"><code>~/.claude/rules/me.md</code>, with no frontmatter.<span class="why">User rules work like project rules: unscoped means launch, loaded before project rules.</span></li>
+    <li data-answer="On demand"><code>services/api/.claude/rules/api.md</code> with no frontmatter.<span class="why">Rules in a subdirectory's own <code>.claude/rules/</code> load on demand when Claude works there, like a nested CLAUDE.md.</span></li>
+    <li data-answer="Never">A rule with <code>paths: ["**/*.tf"]</code> reached through a symlink to <code>~/team-rules/</code>, outside the repo.<span class="why">Symlink targets outside the working directory are external imports: after approval, only rules <em>without</em> <code>paths</code> load from them.</span></li>
+    <li data-answer="Never"><code>.claude/rules/k8s.md</code> with <code>paths: ["k8s/**"]</code>, but the session never touches <code>k8s/</code>.<span class="why">That's the point of scoping: no matching file, no cost. It would have loaded on the first matching Read/Edit.</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">A rule has <code>paths: ["/*.md"]</code>. Claude edits <code>docs/guide.md</code>. Does the rule load?</p>
+  <ol class="options">
+    <li>Yes; every <code>.md</code> file matches</li>
+    <li>No; <code>/*.md</code> is top-level only</li>
+    <li>Yes, but only after compaction</li>
+    <li>No; rules ignore markdown files</li>
+  </ol>
+  <div class="explain">A leading <code>/</code> pins the pattern to the base directory. Without it, <code>*.md</code> would match at any depth. <a href="https://code.claude.com/docs/en/memory">Memory → path-specific rules</a></div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">Which frontmatter fields does a rule file actually use?</p>
+  <ol class="options">
+    <li><code>name</code> and <code>description</code></li>
+    <li><code>paths</code> and <code>description</code></li>
+    <li><code>globs</code> and <code>alwaysApply</code></li>
+    <li>Only <code>paths</code></li>
+  </ol>
+  <div class="explain"><code>paths</code> is the only field read; anything else is silently ignored and the frontmatter is removed before the rule enters context. Rules have no description because nothing has to decide whether to load them: the glob decides. <a href="https://code.claude.com/docs/en/claude-directory">Explore the .claude directory</a></div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">Conventions for every <code>*.test.ts</code> file, spread across 40 folders. Best home?</p>
+  <ol class="options">
+    <li>A path-scoped rule</li>
+    <li>A CLAUDE.md in each of the folders</li>
+    <li>A skill named <code>/tests</code></li>
+    <li>The root CLAUDE.md</li>
+  </ol>
+  <div class="explain">A file-type convention that cuts across directories is exactly what <code>paths: ["**/*.test.ts"]</code> is for. Nested CLAUDE.md files are directory-based, so you'd need 40 copies. A skill is for procedures. Root CLAUDE.md works but costs tokens on every turn, even when no test is touched.</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">Claude runs <code>cat infra/main.tf</code> through Bash. A rule has <code>paths: ["**/*.tf"]</code>. What happens?</p>
+  <ol class="options">
+    <li>Nothing; only Read/Write/Edit trigger rules</li>
+    <li>It loads at the next compaction</li>
+    <li>The rule loads</li>
+    <li>It loads only if Claude then edits the file</li>
+  </ol>
+  <div class="explain">A Bash read of a single matching file (<code>cat</code>, <code>head</code>) counts as a read, as it does for nested CLAUDE.md. <a href="https://code.claude.com/docs/en/memory">Memory</a></div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q"><code>~/.claude/rules/style.md</code> says "use tabs"; <code>.claude/rules/style.md</code> says "use spaces". What happens?</p>
+  <ol class="options">
+    <li>The project rule overrides the user rule</li>
+    <li>Both load; the conflict is resolved arbitrarily</li>
+    <li>The user rule overrides the project rule</li>
+    <li>Same file name, so only one loads</li>
+  </ol>
+  <div class="explain">User rules load first, but neither overrides the other. The docs say conflicts are resolved arbitrarily. Remove the contradiction, or make your personal rule apply only where the project has no opinion.</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">After a long session auto-compacts, Claude ignores your <code>paths: ["charts/**"]</code> Helm rule. Fastest correct explanation?</p>
+  <ol class="options">
+    <li>Compaction deleted the rule file</li>
+    <li>Rules only load once per machine</li>
+    <li>It returns on the next <code>charts/</code> touch</li>
+    <li>Helm files can't be matched by globs</li>
+  </ol>
+  <div class="explain">Path-scoped rules are summarized away by compaction and reload on the next matching file access. If it must hold all session, drop <code>paths</code> (and pay its cost every turn). Covered in lesson 02.</div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> the two loading modes and their triggers, the one frontmatter field, and two ways a "scoped" rule ends up loading in every session.</p>
+  <div class="answer">
+    <strong>Modes:</strong> no <code>paths</code> → at launch, like <code>.claude/CLAUDE.md</code>, re-injected after compaction. With <code>paths</code> → on Read/Write/Edit (or single-file Bash read) of a matching file; summarized away by compaction.<br>
+    <strong>Field:</strong> <code>paths</code> only (YAML list or comma string, brace expansion OK).<br>
+    <strong>Always-loaded by accident:</strong> wrong field name (e.g. Cursor's <code>globs:</code>), or YAML that fails to parse.
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: your first scoped rule, and breaking it on purpose (≈ 7 min)</h3>
+  <ol>
+    <li>Pick a file type in a real repo, e.g. <code>.py</code>. Create <code>.claude/rules/demo.md</code>:
+<pre>---
+paths:
+  - "**/*.py"
+---
+- When you discuss a Python file, end your answer with 🦉</pre></li>
+    <li>Start <code>claude</code> and ask a general question that doesn't touch any files. There's no 🦉: the rule isn't loaded.</li>
+    <li>Ask <em>"Summarise what &lt;some&gt;.py does."</em> Claude reads the file, the rule loads, and the answer ends with 🦉.</li>
+    <li>Break it: change <code>paths:</code> to <code>globs:</code>, restart, and ask a non-Python question. You get a 🦉 straight away: without <code>paths</code>, the rule loads at launch.</li>
+    <li>Delete <code>.claude/rules/demo.md</code>.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/memory#organize-rules-with-claude/rules/"><strong>Memory → Organize rules with .claude/rules/</strong></a> (official docs). It covers path-specific rules, the glob table, user-level rules and symlinks. ≈ 5 min.
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Look at my CLAUDE.md and suggest which sections should become path-scoped rules, with the globs"</em> or <em>"Would <code>paths: ['src/*.ts']</code> match src/api/user.ts?"</em>
+</div>
+
+<div class="pager">
+  <a href="0003-claude-md-agents-md-auto-memory.html">← 03 · CLAUDE.md, AGENTS.md &amp; auto memory</a>
+  <span style="color:var(--ink-soft)">Next: 05 · Output styles →</span>
+</div>
+
+</main>
+</body>
+</html>

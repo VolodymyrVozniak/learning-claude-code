@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>07 · Subagents — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 07 · Part III — Capabilities</p>
+<h1>Subagents</h1>
+<p class="subtitle">A separate Claude with its own context window, system prompt, tools and model. This lesson covers what it starts with, what it never sees, how it runs in the background, and how it differs from a fork and from a forked skill.</p>
+<div class="meta"><span>≈ 15 minutes</span><span>7 scenarios + 7 questions</span><span>optional 7-minute terminal task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can write a subagent definition with sensible tools and model, predict exactly what context it starts with, and choose between a subagent, a fork, a forked skill and simply staying in the main conversation. Facts here were checked against the docs on 2026-12-06 (Claude Code v2.1.337).</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>What a subagent is for</h2>
+
+<p>"Use one when a side task would flood your main conversation with search results, logs, or file contents you won't reference again: the subagent does that work in its own context and returns only the summary."
+<span class="sidenote"><a href="https://code.claude.com/docs/en/sub-agents">Subagents</a>. Subagent requests count toward the same usage limits as your main session.</span>
+Each subagent has its own <strong>context window</strong>, <strong>system prompt</strong>, <strong>tool access</strong> and <strong>permissions</strong>.</p>
+
+<p>The current best-practices page is more careful than older advice
+<span class="sidenote"><a href="https://code.claude.com/docs/en/best-practices">Best practices</a> → "What you can stop doing".</span>:</p>
+<ul>
+  <li><strong>Good reasons:</strong> parallel work, keeping noisy output (logs, searches) out of your context, and an <em>independent review</em> by a reviewer that hasn't seen your reasoning.</li>
+  <li><strong>Not a reason:</strong> "delegate to get a better answer". Delegating doesn't make the model smarter. It also costs tokens: the subagent's whole run is paid for, even though only the summary comes back.</li>
+</ul>
+
+<p>In context terms (lesson 01) a subagent is <span class="tag isolated">Isolated</span>. Your main window holds only each subagent's <code>description</code>, so Claude knows when to delegate, plus the final result when one finishes. Claude Code warns at startup if your custom subagents' combined descriptions exceed 15,000 tokens.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>Built-in subagents</h2>
+
+<table>
+  <tr><th style="width:22%">Agent</th><th>Tools</th><th style="width:40%">Notes</th></tr>
+  <tr><td><strong>Explore</strong></td><td>Bash and MCP tools; <em>no</em> Edit, Write or NotebookEdit</td><td>Codebase search. Claude picks a thoroughness: quick, medium or very thorough. <strong>Starts without CLAUDE.md and git status.</strong></td></tr>
+  <tr><td><strong>Plan</strong></td><td>Same as Explore</td><td>The research agent used in plan mode. Also starts without CLAUDE.md and git status.</td></tr>
+  <tr><td><strong>general-purpose</strong></td><td>Every tool available to subagents</td><td>Multi-step tasks that both explore and change things</td></tr>
+  <tr><td><code>claude</code>, <code>statusline-setup</code>, <code>claude-code-guide</code>, <code>web-fetch</code></td><td>Varies</td><td>Catch-all, status line setup, questions about Claude Code, reading web pages</td></tr>
+</table>
+
+<div class="callout warn">
+Explore is often called "read-only", but it isn't, strictly speaking: it has <strong>Bash</strong>, and Bash can write files. It just lacks the edit tools. If you need a reviewer that truly can't change anything, define your own with <code>tools: Read, Grep, Glob</code>.
+</div>
+
+<p>To turn built-ins off: <code>"permissions": {"deny": ["Agent(Explore)"]}</code>, or <code>CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS=1</code>. A custom agent named <code>Explore</code> replaces the built-in. (The tool that launches subagents was called <code>Task</code> until v2.1.63; it's now <code>Agent</code>, and <code>Task(...)</code> in old permission rules still works.)</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>Defining one</h2>
+
+<pre><span class="file">.claude/agents/infra-reviewer.md</span>---
+name: infra-reviewer
+description: Reviews Terraform and Kubernetes changes for security and
+  cost risks. Use proactively after infrastructure files change.
+tools: Read, Grep, Glob         <span class="c"># allowlist; omit to inherit all subagent tools</span>
+model: haiku                    <span class="c"># sonnet | opus | haiku | fable | full ID | inherit</span>
+---
+You are a senior platform engineer reviewing infrastructure changes.
+Check the changed files against the conventions in CLAUDE.md.
+Report only concrete risks, each with file:line and a one-line fix.
+Keep the whole report under 25 lines.</pre>
+
+<ul>
+  <li><strong>Only <code>name</code> and <code>description</code> are required.</strong> The body becomes the subagent's system prompt. It gets that prompt plus basic environment details, <em>not</em> Claude Code's own system prompt.</li>
+  <li>The <strong>description is the trigger</strong>, as with skills. "Use proactively" encourages Claude to delegate without being asked.</li>
+  <li>Files without a <code>name</code> are treated as documentation; a <code>name</code> without a <code>description</code> is skipped. <code>claude --debug</code> reports misspelled fields.</li>
+  <li>Files are watched, so edits apply within seconds, with no restart.</li>
+</ul>
+
+<table>
+  <tr><th style="width:18%">Priority</th><th>Location</th></tr>
+  <tr><td>1 (highest)</td><td>Managed settings directory, <code>.claude/agents/</code></td></tr>
+  <tr><td>2</td><td><code>--agents '{…}'</code> JSON on the command line (this session only)</td></tr>
+  <tr><td>3</td><td><code>.claude/agents/</code> in the project (walks up to the repo root; the closest wins)</td></tr>
+  <tr><td>4</td><td><code>~/.claude/agents/</code></td></tr>
+  <tr><td>5</td><td>A plugin's <code>agents/</code>, which <strong>ignores <code>hooks</code>, <code>mcpServers</code>, <code>permissionMode</code> and <code>initialPrompt</code></strong> for security</td></tr>
+</table>
+
+<p>The frontmatter fields worth knowing, grouped:</p>
+<table>
+  <tr><th style="width:22%">Purpose</th><th>Fields</th></tr>
+  <tr><td>Capabilities</td><td><code>tools</code> (allowlist), <code>disallowedTools</code> (denylist, applied first), <code>mcpServers</code> (servers only this agent gets), <code>skills</code> (skills preloaded <em>in full</em> at start, up to 32)</td></tr>
+  <tr><td>Runtime</td><td><code>model</code>, <code>effort</code>, <code>permissionMode</code>, <code>maxTurns</code>, <code>background: true</code>, <code>isolation: worktree</code> (works in a temporary git worktree, lesson 13)</td></tr>
+  <tr><td>Context</td><td><code>memory</code> (<code>user</code>/<code>project</code>/<code>local</code>: its own MEMORY.md), <code>omitClaudeMd</code>, <code>autoCompactWindow</code></td></tr>
+  <tr><td>Lifecycle</td><td><code>hooks</code> scoped to this agent (a <code>Stop</code> hook becomes <code>SubagentStop</code>)</td></tr>
+</table>
+
+<p><strong>Which model runs it:</strong> the model Claude passes for this one call, then the frontmatter <code>model</code>, then <code>CLAUDE_CODE_SUBAGENT_MODEL</code>, then the parent's model. (<code>CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1</code> overrides all of them.) <strong>Permission mode:</strong> if your main session is in bypass, accept-edits or auto mode, the subagent's <code>permissionMode</code> is ignored, and in plan mode the subagent stays in plan mode.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>What it starts with, and what it never sees</h2>
+
+<p>This table explains most "why didn't the subagent know that?" surprises:</p>
+
+<table>
+  <tr><th style="width:50%">A (non-fork) subagent starts with</th><th>It does <em>not</em> get</th></tr>
+  <tr><td>Its own system prompt (the body) + environment details</td><td>Your <strong>conversation history</strong></td></tr>
+  <tr><td>The <strong>task message Claude writes</strong> when delegating</td><td>Files Claude already read, skills already invoked</td></tr>
+  <tr><td>CLAUDE.md files at all levels, except for Explore, Plan, web-fetch, or with <code>omitClaudeMd</code></td><td>Your <strong>output style</strong> (lesson 05)</td></tr>
+  <tr><td>Git status snapshot (not Explore/Plan)</td><td>Your <strong>auto memory</strong> (lesson 03)</td></tr>
+  <tr><td>Skills listed in its <code>skills:</code> field, in full</td><td>Anything you said only in chat</td></tr>
+</table>
+
+<div class="callout key">
+Everything the subagent knows about your task comes from the <strong>delegation message Claude writes</strong>. If a constraint matters ("don't touch <code>migrations/</code>"), either put it in CLAUDE.md, which most subagents load, or say it explicitly when you ask Claude to delegate. The docs say: if a rule must reach the subagent, "restate it in the prompt you give Claude when delegating".
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span>Invoking a subagent</h2>
+
+<table>
+  <tr><th style="width:32%">How</th><th>What happens</th></tr>
+  <tr><td>Automatic</td><td>Claude matches your request to a <code>description</code> and delegates.</td></tr>
+  <tr><td>"Use the infra-reviewer subagent to…"</td><td>Strong hint; Claude still decides.</td></tr>
+  <tr><td><code>@agent-infra-reviewer</code> (or pick it from the <code>@</code> menu)</td><td>Tells Claude to run that subagent for this task. Your message still goes to Claude, <em>which writes the subagent's task prompt</em>.</td></tr>
+  <tr><td><code>claude --agent infra-reviewer</code>, or <code>"agent"</code> in settings</td><td>The <em>main session itself</em> takes on that agent's system prompt, tools and model.</td></tr>
+  <tr><td><code>claude --agents '{"name": {...}}'</code></td><td>Defines agents for this session only. Handy in scripts and CI.</td></tr>
+</table>
+
+<p>The <code>/agents</code> command no longer opens a wizard (since v2.1.198). It just reminds you to ask Claude to create an agent, or to edit <code>.claude/agents/</code> directly.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">6</span>Background, forks and resuming</h2>
+
+<ul>
+  <li><strong>Background by default.</strong> With nothing configured, a subagent Claude starts from your main conversation (except web-fetch) runs in the background. You keep working; the result "reaches Claude as a completion notification in a later turn." <code>/tasks</code> lists what's running, and <code>Ctrl+B</code> sends a running task to the background.</li>
+  <li><strong>Permission prompts</strong> from background subagents appear in your main session.</li>
+  <li><strong>To make Claude wait</strong> for results instead: set <code>CLAUDE_CODE_FORK_SUBAGENT=0</code> in settings <code>env</code>. (Fork mode is on by default and stops Claude from waiting in interactive sessions.)</li>
+  <li><strong>Limits:</strong> subagents can start subagents up to 3 levels deep, and at least 20 can run at once.</li>
+  <li><strong>Resuming:</strong> Claude can send a follow-up to a finished subagent by ID or name (<code>SendMessage</code>), and it keeps its full history.</li>
+</ul>
+
+<p><strong>A fork is the other kind of subagent</strong>: it "inherits the entire conversation so far instead of starting fresh", and it shares your prompt cache, so it's cheaper to start. You can start one yourself with <code>/subtask &lt;task&gt;</code>.</p>
+
+<table>
+  <tr><th style="width:22%"></th><th>Subagent</th><th>Fork (<code>/subtask</code>)</th><th>Skill with <code>context: fork</code></th></tr>
+  <tr><td>Sees your conversation</td><td>No</td><td><strong>Yes</strong></td><td>No</td></tr>
+  <tr><td>System prompt</td><td>Its own body</td><td>Same as yours</td><td>From the <code>agent:</code> type</td></tr>
+  <tr><td>Task comes from</td><td>Claude's delegation message</td><td>Your request</td><td>The rendered SKILL.md</td></tr>
+  <tr><td>Prompt cache</td><td>Separate</td><td>Shared with you</td><td>Separate</td></tr>
+  <tr><td>Best for</td><td>Reusable specialists</td><td>"Try this in parallel, knowing everything we discussed"</td><td>A repeatable task that should run isolated</td></tr>
+</table>
+
+<p>The docs put the skill relationship this way: "With <code>skills</code> in a subagent, the subagent controls the system prompt and loads skill content. With <code>context: fork</code> in a skill, the skill content is injected into the agent you specify. In both cases the subagent starts without your conversation history."</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">7</span>Practice</h2>
+
+<p>Answer before you scroll back up.</p>
+
+<div class="classify" data-options="Subagent|Fork (/subtask)|Skill|Main conversation">
+  <p class="prompt">Where should each piece of work happen?</p>
+  <ul>
+    <li data-answer="Subagent">Find where three unfamiliar packages handle authentication and return just the entry points.<span class="why">Lots of searching you won't need afterwards, returning a short answer. Classic Explore territory.</span></li>
+    <li data-answer="Main conversation">Rename one variable in the file you're both looking at.<span class="why">Quick, and needs the context you already have. Delegating would only add cost and delay.</span></li>
+    <li data-answer="Fork (/subtask)">After an hour of design discussion, try the alternative approach in parallel while you continue with plan A.<span class="why">The parallel attempt needs everything discussed so far. Only a fork inherits the conversation, and it reuses your prompt cache.</span></li>
+    <li data-answer="Subagent">An independent review of your change by a reviewer that can't edit files.<span class="why">A fresh reviewer that hasn't seen your reasoning is the point. Define it with <code>tools: Read, Grep, Glob</code>.</span></li>
+    <li data-answer="Skill">A release checklist you want to follow step by step, in the conversation, with your input along the way.<span class="why">A procedure that runs in your conversation and needs back-and-forth is a skill, not a separate agent.</span></li>
+    <li data-answer="Subagent">Run the full test suite, triage 200 failures, and report the five root causes.<span class="why">Very verbose output, self-contained work, short result. It's exactly what isolation is for.</span></li>
+    <li data-answer="Main conversation">"Which config file did we decide to change earlier?"<span class="why">The answer is already in your context. (<code>/btw</code> works too, if you don't want it in the history.)</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">You told Claude in chat: "never touch <code>migrations/</code>". It delegates to a general-purpose subagent. Does the subagent know?</p>
+  <ol class="options">
+    <li>Yes; subagents inherit the conversation</li>
+    <li>Only if Claude puts it in the task</li>
+    <li>Yes; chat rules are saved to CLAUDE.md</li>
+    <li>Only if the subagent uses the same model</li>
+  </ol>
+  <div class="explain">A non-fork subagent sees only its own prompt, CLAUDE.md, and the delegation message Claude writes. Put lasting constraints in CLAUDE.md, or say "tell the subagent not to touch migrations/".</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">Your CLAUDE.md lists naming conventions. Which built-in agent does <em>not</em> see them?</p>
+  <ol class="options">
+    <li>general-purpose</li>
+    <li>A custom agent with no extra fields</li>
+    <li>Explore</li>
+    <li>A custom agent with <code>model: haiku</code></li>
+  </ol>
+  <div class="explain">Explore and Plan start without CLAUDE.md and git status, which keeps them fast and cheap for searching. Custom agents load CLAUDE.md unless they set <code>omitClaudeMd</code>.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">A subagent definition has no <code>tools</code> field. What can it use?</p>
+  <ol class="options">
+    <li>All tools available to subagents</li>
+    <li>Only Read, Grep and Glob</li>
+    <li>No tools at all</li>
+    <li>Only the tools you used this session</li>
+  </ol>
+  <div class="explain">Omitting <code>tools</code> inherits every tool available to subagents. A few are always removed, such as <code>AskUserQuestion</code> and plan-mode tools. Restrict with a <code>tools</code> allowlist or <code>disallowedTools</code>.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">A plugin ships a subagent whose frontmatter defines <code>hooks</code> and <code>mcpServers</code>. What happens?</p>
+  <ol class="options">
+    <li>Both work as written</li>
+    <li>Installing the plugin fails</li>
+    <li>You're asked to approve them at install</li>
+    <li>Both fields are ignored</li>
+  </ol>
+  <div class="explain">For security, plugin subagents ignore <code>hooks</code>, <code>mcpServers</code>, <code>permissionMode</code> and <code>initialPrompt</code>. The same definition in <code>.claude/agents/</code> would honour them (after you trust the folder).</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">Frontmatter says <code>model: haiku</code>; <code>CLAUDE_CODE_SUBAGENT_MODEL=sonnet</code> is set; Claude passes no model. Which model runs?</p>
+  <ol class="options">
+    <li>Sonnet</li>
+    <li>Haiku</li>
+    <li>The parent's model</li>
+    <li>Opus, the default</li>
+  </ol>
+  <div class="explain">Order: per-call model, then frontmatter, then <code>CLAUDE_CODE_SUBAGENT_MODEL</code>, then the parent. The environment variable is a fallback for agents with no <code>model</code> field, unless you set <code>CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1</code>.</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">Which one inherits your whole conversation and shares your prompt cache?</p>
+  <ol class="options">
+    <li>A custom subagent</li>
+    <li>A skill with <code>context: fork</code></li>
+    <li>A fork started with <code>/subtask</code></li>
+    <li>The Explore agent</li>
+  </ol>
+  <div class="explain">Only a real fork inherits the conversation. Despite its name, a <code>context: fork</code> skill starts fresh with the skill content as its task, just like a normal subagent.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">Your session runs in accept-edits mode. A subagent defines <code>permissionMode: default</code>. Which mode does it run in?</p>
+  <ol class="options">
+    <li>Accept-edits, from the parent</li>
+    <li>Default, from its frontmatter</li>
+    <li>Plan mode</li>
+    <li>It asks you to choose</li>
+  </ol>
+  <div class="explain">When the main conversation is in bypass, accept-edits or auto mode, the subagent's <code>permissionMode</code> is ignored. In plan mode the subagent stays in plan mode. Permissions are covered in lesson 09.</div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> what a non-fork subagent starts with, four things it doesn't inherit, and how a fork differs.</p>
+  <div class="answer">
+    <strong>Starts with:</strong> its own system prompt (body) + env details, Claude's delegation message, CLAUDE.md (not for Explore/Plan/web-fetch/<code>omitClaudeMd</code>), git status (not Explore/Plan), preloaded <code>skills:</code>.<br>
+    <strong>Doesn't inherit:</strong> conversation history, files already read, skills already invoked, output style, auto memory.<br>
+    <strong>Fork:</strong> inherits the whole conversation, the same system prompt and tools, and shares the prompt cache. Start one with <code>/subtask</code>.
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: prove what a subagent can't see (≈ 7 min)</h3>
+  <ol>
+    <li>Create <code>~/.claude/agents/strict-reviewer.md</code>:
+<pre>---
+name: strict-reviewer
+description: Read-only reviewer for the latest changes.
+tools: Read, Grep, Glob
+model: haiku
+---
+Review the files you are pointed at. Report at most 5 issues,
+each with file:line. If you were told a project codename, end
+with "Codename: &lt;name&gt;", otherwise "Codename: unknown".</pre></li>
+    <li>Start <code>claude</code> in a repo and say: <em>"Our codename is PELICAN."</em></li>
+    <li>Then: <em>"@agent-strict-reviewer review the most recently changed file."</em> Watch <code>/tasks</code> while it runs in the background.</li>
+    <li>Look at the result's last line. It's most likely "unknown": the subagent never saw your chat, unless Claude chose to pass the codename along in its delegation message. Try again with <em>"…and tell it our codename"</em>.</li>
+    <li>Delete the file, or keep it as a starting point.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/sub-agents"><strong>Create custom subagents</strong></a> (official docs). It has the full frontmatter table, the built-in agents, background and fork behaviour, and examples. ≈ 25 min.
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Write a subagent for reviewing our dbt models, read-only, on haiku"</em> or <em>"For this task, should I use a fork or a subagent, and why?"</em>
+</div>
+
+<div class="pager">
+  <a href="0006-skills.html">← 06 · Skills</a>
+  <span style="color:var(--ink-soft)">Next: 08 · MCP servers →</span>
+</div>
+
+</main>
+</body>
+</html>

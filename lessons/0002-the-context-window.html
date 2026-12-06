@@ -119,7 +119,7 @@ Big tool output does most of the damage. One <code>cat</code> of a minified bund
   <tr><td><code>/autocompact [auto|&lt;tokens&gt;]</code></td><td>Sets how full the window gets before auto-compaction starts, e.g. <code>/autocompact 500k</code>.</td><td>You'd rather compact earlier than the default.</td></tr>
 </table>
 
-<p><strong>Auto-compaction</strong> runs by itself as the window nears its limit. Two details are worth knowing
+<p><strong>Auto-compaction</strong> runs by itself once the conversation reaches the <em>auto-compact window</em>. That isn't necessarily the model's full window: on most current 1M-token models the default is now about 400K tokens (v2.1.334, rolling out). Check or change it in <code>/config</code> → Auto-compact window, or with <code>/autocompact</code>. Two more details are worth knowing
 <span class="sidenote"><a href="https://code.claude.com/docs/en/context-window">Context window</a> and <a href="https://code.claude.com/docs/en/commands">Commands</a>.</span>:</p>
 <ul>
   <li><strong>Thrashing.</strong> If one huge file or output fills the window again right after every summary, auto-compaction gives up after a few attempts with a "thrashing" error. The fix is to stop re-reading the huge thing, not to compact again.</li>

@@ -59,6 +59,7 @@ Since the merge, <strong>Claude can run your old commands without you typing the
   <tr><td>Project</td><td><code>.claude/skills/&lt;name&gt;/</code></td><td>Found in the start directory <em>and every parent up to the repo root</em></td></tr>
   <tr><td>Nested</td><td><code>&lt;subdir&gt;/.claude/skills/</code></td><td>Lazy: loads when Claude first works in <code>&lt;subdir&gt;</code></td></tr>
   <tr><td>Plugin</td><td><code>&lt;plugin&gt;/skills/&lt;name&gt;/</code></td><td>Namespaced <code>/plugin:skill</code>, so never clashes</td></tr>
+  <tr><td>MCP server (beta)</td><td>Provided by a connected server</td><td>Shown as <code>server:skill</code> (v2.1.332+)</td></tr>
 </table>
 
 <p>Skill folders are <strong>watched</strong>, so edits apply without a restart (<code>/reload-skills</code> forces a re-scan). That's unlike output styles, which are read at startup only. Name clashes resolve <strong>enterprise → personal → project</strong>, which is the reverse of output styles (lesson 05).</p>
@@ -135,7 +136,7 @@ Run `${CLAUDE_SKILL_DIR}/scripts/check.sh` before you finish.</pre>
 <ul>
   <li>If a command fails, the whole invocation is aborted (<code>Shell command failed for pattern …</code>).</li>
   <li>Commands go through your permission rules; a <code>deny</code> match aborts.</li>
-  <li>Admins can turn the feature off with <code>"disableSkillShellExecution": true</code>, usually in managed settings.</li>
+  <li>Admins can turn the feature off with <code>"disableSkillShellExecution": true</code>, usually in managed settings. For finer control, a <code>PreSkillShellCommand</code> hook (v2.1.332+) can refuse individual commands as the skill loads.</li>
 </ul>
 
 <div class="callout warn">
@@ -312,7 +313,7 @@ Then list any risks. If there are no changes, say so.</pre></li>
 
 <div class="pager">
   <a href="0005-output-styles.html">← 05 · Output styles</a>
-  <span style="color:var(--ink-soft)">Next: 07 · Subagents →</span>
+  <a href="0007-subagents.html">Next: 07 · Subagents →</a>
 </div>
 
 </main>

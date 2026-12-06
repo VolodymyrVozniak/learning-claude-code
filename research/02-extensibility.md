@@ -311,7 +311,7 @@ Sources: https://code.claude.com/docs/en/skills.md, https://code.claude.com/docs
 ### Built-in subagents
 | Agent | Model | Tools | Purpose / notes |
 |---|---|---|---|
-| **Explore** | Parent's model (Opus via the `opus` alias when the parent runs Fable on subscription/Console) | Read-only; Write and Edit denied | Codebase search. Claude passes a thoroughness level: **quick**, **medium**, **very thorough**. Starts **without CLAUDE.md and git status** |
+| **Explore** | Parent's model (Opus via the `opus` alias when the parent runs Fable on subscription/Console) | Bash + MCP tools; Edit, Write, NotebookEdit excluded (not strictly read-only — corrected 2026-12-06, see 04) | Codebase search. Claude passes a thoroughness level: **quick**, **medium**, **very thorough**. Starts **without CLAUDE.md and git status** |
 | **Plan** | Inherits parent | Read-only | Used in plan mode for research. Also starts without CLAUDE.md and git status |
 | **general-purpose** | Parent's model | All tools available to subagents | Complex multi-step tasks needing both exploration and action |
 | `claude` | Follows the model order | All | Catch-all; default agent for background sessions |
@@ -389,7 +389,7 @@ Subagents inherit built-in and MCP tools, minus `Agent` (at the depth limit), `A
 ### How they're invoked
 1. **Automatic delegation**: "Claude automatically delegates tasks based on the task description in your request, the `description` field in subagent configurations, and current context." (model-triggered)
 2. **Natural language**: "Use the test-runner subagent to fix failing tests" (Claude still decides)
-3. **@-mention**: `@"code-reviewer (agent)" look at the auth changes` or typed `@agent-<name>` / `@agent-my-plugin:code-reviewer`. This guarantees that subagent runs for one task.
+3. **@-mention**: `@"code-reviewer (agent)" look at the auth changes` or typed `@agent-<name>` / `@agent-my-plugin:code-reviewer`. "Tells Claude to run the subagent for one task"; Claude still writes the task prompt (corrected 2026-12-06, see 04).
 4. **Session-wide**: `claude --agent code-reviewer` or `"agent": "code-reviewer"` in `.claude/settings.json`. The main thread takes on that agent's system prompt (replacing the default one), tools, and model.
 5. **CLI-defined**: `--agents '{...}'` JSON:
 ```bash

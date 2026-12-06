@@ -84,6 +84,9 @@
   <dd>A separately-prompted Claude instance with its own context window, tools and model, which returns only a summary to its parent.
     <span class="avoid">Avoid: "agent" alone (ambiguous with Claude Code itself)</span></dd>
 
+  <dt>Fork</dt>
+  <dd>A subagent that inherits the whole conversation and shares the parent's prompt cache, started with <code>/subtask</code>. Not the same as a skill with <code>context: fork</code>, which starts fresh.</dd>
+
   <dt>Hook</dt>
   <dd>A handler (shell command, HTTP call, MCP tool, or prompt) the harness runs on a lifecycle event such as <code>PreToolUse</code>.</dd>
 

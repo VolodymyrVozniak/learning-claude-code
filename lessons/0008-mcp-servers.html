@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>08 · MCP Servers — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 08 · Part III — Capabilities</p>
+<h1>MCP servers</h1>
+<p class="subtitle">How to connect Claude to systems it can't reach on its own. This lesson covers transports, scopes, what MCP really costs in context, tool names in permission rules, and a 20-line server you build yourself.</p>
+<div class="meta"><span>≈ 15 minutes</span><span>6 scenarios + 7 questions</span><span>optional 10-minute terminal task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can add a server with the right transport and scope, keep secrets out of <code>.mcp.json</code>, write permission rules for MCP tools, and build and connect a small server of your own in Python.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>What a server can give Claude</h2>
+
+<p>The <strong>Model Context Protocol</strong> is an open standard: a server process or service offers capabilities, and Claude Code connects to it as a client
+<span class="sidenote"><a href="https://code.claude.com/docs/en/mcp">Connect Claude Code to tools via MCP</a>.</span>. A server can offer four kinds of thing, each with a different trigger (lesson 01):</p>
+
+<table>
+  <tr><th style="width:18%">Kind</th><th>Who triggers it</th><th>How it shows up</th></tr>
+  <tr><td><strong>Tools</strong></td><td>Model</td><td>Functions Claude calls, named <code>mcp__&lt;server&gt;__&lt;tool&gt;</code></td></tr>
+  <tr><td><strong>Resources</strong></td><td>User</td><td><code>@server:protocol://path</code> in your prompt, e.g. <code>@github:issue://123</code>. The content is attached to your message.</td></tr>
+  <tr><td><strong>Prompts</strong></td><td>User</td><td>Slash commands: <code>/server:prompt (MCP)</code>, e.g. <code>/mcp__github__pr_review 456</code></td></tr>
+  <tr><td><strong>Skills</strong> (beta)</td><td>Model or user</td><td><code>server:skill</code> in the <code>/</code> menu (v2.1.332+)</td></tr>
+</table>
+
+<p><strong>When MCP is the right tool:</strong> Claude needs data or actions behind authentication, or a system with no good command-line tool: the analytics warehouse, the ticket tracker, an internal service catalogue. If a solid CLI already exists (<code>gh</code>, <code>kubectl</code>, <code>gcloud</code>), Claude can usually just run it through Bash, perhaps guided by a skill. That's a rule of thumb, not a rule.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>Adding a server</h2>
+
+<pre><span class="file">terminal</span><span class="c"># Remote server over HTTP (recommended for remote)</span>
+claude mcp add --transport http notion https://mcp.notion.com/mcp
+claude mcp add --transport http internal-api https://api.example.com/mcp \
+  --header "Authorization: Bearer $INTERNAL_TOKEN"
+
+<span class="c"># Local server over stdio: everything after -- is the launch command</span>
+claude mcp add --env WAREHOUSE_DSN="$WAREHOUSE_DSN" warehouse \
+  -- uv run --with "mcp[cli]" mcp run /abs/path/warehouse_server.py
+
+claude mcp list            <span class="c"># all servers and their status</span>
+claude mcp get warehouse   <span class="c"># one server's config</span>
+claude mcp remove warehouse</pre>
+
+<ul>
+  <li><strong>Transports:</strong> <code>http</code> (Streamable HTTP) for remote servers. <code>stdio</code> for a local process that Claude Code starts. <code>sse</code> is <em>deprecated</em>; since v2.1.265, <code>http</code> falls back to SSE automatically. WebSocket servers can only be added as JSON with <code>claude mcp add-json</code>.</li>
+  <li><strong>The <code>--</code> separator</strong> matters for stdio. Options for Claude Code go before it; the server's own command and arguments go after it.</li>
+  <li><strong>In a session,</strong> <code>/mcp</code> shows server status, handles OAuth login, and enables or disables servers.</li>
+  <li><strong>New in v2.1.335:</strong> <code>claude mcp add --web</code> adds a remote server as a claude.ai connector (paid plans).</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>Scopes: who gets the server</h2>
+
+<table>
+  <tr><th style="width:18%">Scope</th><th>Available in</th><th style="width:18%">Shared?</th><th>Stored in</th></tr>
+  <tr><td><strong>Local</strong> (default)</td><td>This project only</td><td>No</td><td><code>~/.claude.json</code>, under the project's path</td></tr>
+  <tr><td><strong>Project</strong></td><td>This project</td><td>Yes, via git</td><td><code>.mcp.json</code> in the repo root</td></tr>
+  <tr><td><strong>User</strong></td><td>All your projects</td><td>No</td><td><code>~/.claude.json</code></td></tr>
+</table>
+
+<p>Choose with <code>--scope local|project|user</code>. If the same name exists in several scopes, the <strong>whole entry</strong> from the winner is used (no field merging), in the order local → project → user → plugin → claude.ai connectors. A server in managed settings outranks all of them.</p>
+
+<div class="callout warn">
+MCP's "local" scope lives in <code>~/.claude.json</code>. It has nothing to do with <code>.claude/settings.local.json</code>. The names are confusingly similar.
+</div>
+
+<p>A team <code>.mcp.json</code>, with secrets taken from each person's environment:</p>
+<pre><span class="file">.mcp.json</span>{
+  "mcpServers": {
+    "analytics": {
+      "type": "http",
+      "url": "${ANALYTICS_MCP_URL:-https://mcp.analytics.internal/mcp}",
+      "headers": { "Authorization": "Bearer ${ANALYTICS_TOKEN}" }
+    }
+  }
+}</pre>
+<p><code>${VAR}</code> and <code>${VAR:-default}</code> work in <code>command</code>, <code>args</code>, <code>env</code>, <code>url</code> and <code>headers</code>, so tokens never need to be committed. An entry with a <code>url</code> but no <code>type</code> is an error, because it's read as stdio.</p>
+
+<div class="callout warn">
+<strong><code>.mcp.json</code> is code that runs.</strong> In an interactive session, Claude Code asks before connecting project servers. In <code>claude -p</code> and the SDK it connects them <strong>without asking</strong>. A pull request that adds a stdio server to <code>.mcp.json</code> can run a command on your CI runner. Review <code>.mcp.json</code> changes like code, and in CI use <code>--strict-mcp-config</code> (only servers you pass explicitly) or <code>disabledMcpjsonServers</code>.
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>What it costs in context</h2>
+
+<p><strong>Tool search is on by default.</strong> "Only tool names and server instructions load at session start, so adding more MCP servers has minimal impact on your context window." When Claude needs a tool, it loads that tool's full schema through the built-in <code>ToolSearch</code> tool. That's why lesson 01 called MCP <span class="tag ondemand">On demand</span>.</p>
+
+<table>
+  <tr><th style="width:34%"><code>ENABLE_TOOL_SEARCH</code></th><th>Behaviour</th></tr>
+  <tr><td>unset / <code>true</code></td><td>All MCP tools deferred; schemas loaded on demand</td></tr>
+  <tr><td><code>auto</code> / <code>auto:N</code></td><td>Loaded up front while they total under 10% (or N%) of the window; deferred above that</td></tr>
+  <tr><td><code>false</code></td><td>Everything loaded up front</td></tr>
+</table>
+
+<p>For a server whose tools you want always loaded, set <code>"alwaysLoad": true</code> on its entry. <code>/context all</code> shows each tool, marked <code>(deferred)</code> when only its name is loaded.</p>
+
+<p><strong>Output is the bigger risk.</strong> Claude Code warns when one tool result passes <strong>10,000 tokens</strong>, and the default maximum is <strong>25,000 tokens</strong> (<code>MAX_MCP_OUTPUT_TOKENS</code>). A larger result is saved to a file and Claude gets the path instead, so it reads only what it needs. If you write servers, return compact results: filter, paginate, summarize.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span>Tool names in rules, hooks and subagents</h2>
+
+<p>Every MCP tool is named <code>mcp__&lt;server&gt;__&lt;tool&gt;</code>; plugin servers get <code>mcp__plugin_&lt;plugin&gt;_&lt;server&gt;__&lt;tool&gt;</code>. Use these names wherever Claude Code matches on tools:</p>
+
+<pre><span class="file">.claude/settings.json</span>{
+  "permissions": {
+    "allow": ["mcp__analytics__run_query"],
+    "deny":  ["mcp__prod-db"]
+  }
+}</pre>
+
+<p>That allows one tool (<code>run_query</code> from the analytics server) without prompting, and blocks every tool from <code>prod-db</code>.</p>
+
+<ul>
+  <li><strong>Permissions:</strong> <code>mcp__server</code> or <code>mcp__server__*</code> covers a whole server. Wildcards in <code>allow</code> work only after the literal <code>mcp__&lt;server&gt;__</code> prefix; <code>"mcp__*"</code> works in <code>deny</code>/<code>ask</code> only. Details in lesson 09.</li>
+  <li><strong>Hooks:</strong> a matcher like <code>mcp__github__.*</code> (a regular expression) catches every GitHub tool (lesson 10).</li>
+  <li><strong>Subagents:</strong> the <code>mcpServers</code> frontmatter field (lesson 07) gives one subagent a server that your main session doesn't load at all. That's a clean way to keep a heavy server out of the main context.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">6</span>Build a tiny server (Python)</h2>
+
+<p>The scenario: your team keeps a service catalogue (owners, runbooks), and Claude keeps asking "who owns this?". The server below gives Claude two tools. It uses the official <a href="https://py.sdk.modelcontextprotocol.io/">MCP Python SDK</a> v2 (<code>mcp</code> 2.x, Python 3.11+).</p>
+
+<pre><span class="file">~/mcp/catalog_server.py</span>import logging
+from mcp.server import MCPServer
+
+log = logging.getLogger(__name__)          <span class="c"># goes to stderr, never stdout</span>
+mcp = MCPServer("catalog")                 <span class="c"># module-level name `mcp`: `mcp run` looks for it</span>
+
+SERVICES = {
+    "payments-api": {"owner": "team-payments", "runbook": "https://wiki.example.com/rb/payments"},
+    "ingest-worker": {"owner": "team-data", "runbook": "https://wiki.example.com/rb/ingest"},
+}
+
+@mcp.tool()
+def list_services() -> list[str]:
+    """List all services in the catalogue."""
+    return sorted(SERVICES)
+
+@mcp.tool()
+def get_service(name: str) -> dict:
+    """Get the owner and runbook URL for one service, by exact name."""
+    log.info("lookup %s", name)
+    return SERVICES.get(name, {"error": f"unknown service {name!r}"})
+
+if __name__ == "__main__":
+    mcp.run()                              <span class="c"># default transport: stdio</span></pre>
+
+<ul>
+  <li><strong>The function is the schema.</strong> The tool name comes from the function name, the description from the docstring, and the input schema from the type hints. Write docstrings as carefully as skill descriptions, because they're how Claude decides when to call the tool.</li>
+  <li><strong>Never <code>print()</code> in a stdio server.</strong> "On stdio, stdout <em>is</em> the protocol": stray output corrupts the message stream. Log through <code>logging</code>, which writes to stderr.</li>
+  <li><strong>Register it</strong> with an absolute path: <code>claude mcp add catalog -- uv run --with "mcp[cli]" mcp run ~/mcp/catalog_server.py</code>. <code>uv run --with</code> fetches the SDK into a throwaway environment, so you don't need a venv.</li>
+  <li><strong>Debug it</strong> without Claude: <code>uv run --with "mcp[cli]" mcp dev ~/mcp/catalog_server.py</code> opens the MCP Inspector, where you can call tools by hand.</li>
+</ul>
+
+<div class="callout warn">
+<strong>Old tutorials will break.</strong> Most examples online use <code>from mcp.server.fastmcp import FastMCP</code>. In <code>mcp</code> 2.x that module was <em>removed</em>, not deprecated, and importing it raises <code>ModuleNotFoundError</code>. The class is now <code>MCPServer</code>, imported from <code>mcp.server</code>. For TypeScript, the official SDK is <code>@modelcontextprotocol/sdk</code>; check its README for current usage.
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">7</span>Practice</h2>
+
+<p>Answer before you scroll back up.</p>
+
+<div class="classify" data-options="Local|Project|User">
+  <p class="prompt">Which scope should each server be added with?</p>
+  <ul>
+    <li data-answer="Project">The team's internal analytics MCP that everyone working on this repo should have.<span class="why">Shared with the team through git → <code>.mcp.json</code>. Take the token from each person's environment with <code>${VAR}</code>.</span></li>
+    <li data-answer="User">Your personal notes server, which you want in every project.<span class="why">Only you, everywhere → user scope in <code>~/.claude.json</code>.</span></li>
+    <li data-answer="Local">A server you're trying out in this one repo with your personal token.<span class="why">Only you, only here, not committed → local, the default.</span></li>
+    <li data-answer="Local">A Postgres server pointed at <em>your</em> local dev database for this project.<span class="why">Specific to your machine and this project. Committing it would break it for everyone else.</span></li>
+    <li data-answer="User">A documentation-search server you use in all your work.<span class="why">Personal and cross-project → user.</span></li>
+    <li data-answer="Project">A GitHub server for the team, authenticated with <code>${GITHUB_TOKEN}</code> from each developer's shell.<span class="why">Same server for everyone, and the secret stays out of git thanks to variable expansion.</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">You connect 12 servers exposing 300 tools. What loads into context at session start, by default?</p>
+  <ol class="options">
+    <li>All 300 full tool schemas</li>
+    <li>Tool names and server instructions</li>
+    <li>Nothing until you run <code>/mcp</code></li>
+    <li>Only the first 10% of the tools</li>
+  </ol>
+  <div class="explain">Tool search is on by default: only names and server instructions load; Claude fetches full schemas with <code>ToolSearch</code> when it needs a tool. The 10% threshold applies only with <code>ENABLE_TOOL_SEARCH=auto</code>.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">An MCP tool returns about 80,000 tokens of query results. With default settings, what does Claude get?</p>
+  <ol class="options">
+    <li>All 80,000 tokens in context</li>
+    <li>The first 25,000 tokens; the rest is lost</li>
+    <li>An error, and the call fails</li>
+    <li>A path to a file with the result</li>
+  </ol>
+  <div class="explain">Above the limit (25,000 tokens by default, <code>MAX_MCP_OUTPUT_TOKENS</code>), the result is saved to a file and Claude gets the path, so it can read just the parts it needs. Better still: design tools to return less.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">A PR adds a stdio server to <code>.mcp.json</code>. Your CI runs <code>claude -p</code> on every PR. What's the risk?</p>
+  <ol class="options">
+    <li>It starts without approval in <code>-p</code></li>
+    <li>None; project servers always need approval</li>
+    <li>It only runs after the PR is merged</li>
+    <li>Claude refuses servers it hasn't seen before</li>
+  </ol>
+  <div class="explain">Project servers get an approval prompt interactively, but are loaded without asking in <code>-p</code> and the SDK. A stdio entry is a command your runner executes. Use <code>--strict-mcp-config</code> in CI and review <code>.mcp.json</code> like code.</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">How do you block every tool from a server named <code>prod-db</code>?</p>
+  <ol class="options">
+    <li><code>"deny": ["prod-db"]</code></li>
+    <li><code>"deny": ["MCP(prod-db)"]</code></li>
+    <li><code>"deny": ["mcp__prod-db"]</code></li>
+    <li>Delete it from <code>/mcp</code> each session</li>
+  </ol>
+  <div class="explain">Permission rules use the tool name prefix: <code>mcp__prod-db</code> (or <code>mcp__prod-db__*</code>) covers the whole server; <code>mcp__prod-db__drop_table</code> would cover one tool.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">Your Python stdio server uses <code>print()</code> for debugging, and Claude Code reports it can't talk to the server. Why?</p>
+  <ol class="options">
+    <li>Python isn't supported over stdio</li>
+    <li>stdout carries the protocol</li>
+    <li>Debug output needs <code>--debug</code></li>
+    <li>The tool needs a docstring</li>
+  </ol>
+  <div class="explain">In a stdio server, stdout is the JSON-RPC message stream; extra text breaks it. Log with the <code>logging</code> module, which writes to stderr.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">A tutorial's <code>from mcp.server.fastmcp import FastMCP</code> fails with <code>ModuleNotFoundError</code> on <code>mcp</code> 2.3. Fix?</p>
+  <ol class="options">
+    <li>Install the <code>fastmcp</code> extra</li>
+    <li>Downgrade Python to 3.10</li>
+    <li>Use <code>from mcp import FastMCP</code></li>
+    <li>Use <code>from mcp.server import MCPServer</code></li>
+  </ol>
+  <div class="explain">In SDK v2, FastMCP became <code>MCPServer</code> and the old module was removed, not kept as an alias. (Pinning <code>mcp&lt;2</code> also works, but you'd be on the old API.)</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">You run <code>claude mcp add notes -- uv run notes.py</code> with no <code>--scope</code>. Who else gets this server?</p>
+  <ol class="options">
+    <li>Nobody; local scope is just you, here</li>
+    <li>Your team, via <code>.mcp.json</code></li>
+    <li>All your projects</li>
+    <li>Everyone in your organization</li>
+  </ol>
+  <div class="explain">The default scope is local: stored in <code>~/.claude.json</code> under this project's path, for you only. Use <code>--scope project</code> to write <code>.mcp.json</code>, or <code>--scope user</code> for all your projects.</div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> the three scopes and where each is stored; what loads at startup with tool search on; the tool-name format; the one rule for stdio servers.</p>
+  <div class="answer">
+    <strong>Scopes:</strong> local (default, <code>~/.claude.json</code>, just you here), project (<code>.mcp.json</code>, team via git, approval prompt interactively but not in <code>-p</code>), user (<code>~/.claude.json</code>, you everywhere).<br>
+    <strong>At startup:</strong> tool names + server instructions; schemas via <code>ToolSearch</code> on demand. Output over 25K tokens goes to a file.<br>
+    <strong>Names:</strong> <code>mcp__&lt;server&gt;__&lt;tool&gt;</code>, used in permission rules, hook matchers and subagent tool lists.<br>
+    <strong>stdio:</strong> stdout is the protocol, so never <code>print()</code>; log to stderr.
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: build and connect the catalogue server (≈ 10 min)</h3>
+  <ol>
+    <li>Save the server from section 6 as <code>~/mcp/catalog_server.py</code>. You need <code>uv</code> and Python 3.11+.</li>
+    <li>Optional sanity check: <code>uv run --with "mcp[cli]" mcp dev ~/mcp/catalog_server.py</code> opens the Inspector, where you can call <code>get_service</code> by hand.</li>
+    <li>In any repo: <code>claude mcp add catalog -- uv run --with "mcp[cli]" mcp run $HOME/mcp/catalog_server.py</code></li>
+    <li>Start <code>claude</code>, run <code>/mcp</code> (the server should show as connected), then ask <em>"Who owns payments-api, and where's its runbook?"</em>. Approve the tool call.</li>
+    <li>Run <code>/context all</code> and find the <code>mcp__catalog__…</code> tools.</li>
+    <li>Clean up: <code>claude mcp remove catalog</code>.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/mcp"><strong>Connect Claude Code to tools via MCP</strong></a> (official docs). It covers transports, scopes, OAuth, tool search, output limits, resources and prompts. ≈ 25 min. For building servers: <a href="https://py.sdk.modelcontextprotocol.io/">MCP Python SDK docs</a>, especially "Connect to a real host".
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Turn our team's internal REST endpoint for X into an MCP server with two tools"</em> or <em>"Review our .mcp.json for secrets and CI risks"</em>.
+</div>
+
+<div class="pager">
+  <a href="0007-subagents.html">← 07 · Subagents</a>
+  <span style="color:var(--ink-soft)">Next: 09 · Settings, permissions &amp; modes →</span>
+</div>
+
+</main>
+</body>
+</html>

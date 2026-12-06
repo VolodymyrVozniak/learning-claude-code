@@ -93,6 +93,9 @@
   <dt>MCP server</dt>
   <dd>An external process or service that speaks the Model Context Protocol and gives Claude extra tools, resources and prompts.</dd>
 
+  <dt>Tool search</dt>
+  <dd>Deferred loading of MCP tools: only tool names and server instructions are in context at start, and Claude loads a full schema with the <code>ToolSearch</code> tool when it needs one. On by default.</dd>
+
   <dt>Plugin</dt>
   <dd>An installable bundle of skills, subagents, hooks, MCP servers and more, distributed through a marketplace.</dd>
 </dl>

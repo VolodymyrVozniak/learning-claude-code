@@ -96,6 +96,15 @@
   <dt>Tool search</dt>
   <dd>Deferred loading of MCP tools: only tool names and server instructions are in context at start, and Claude loads a full schema with the <code>ToolSearch</code> tool when it needs one. On by default.</dd>
 
+  <dt>Permission rule</dt>
+  <dd>An entry in a settings file's <code>permissions.allow</code>, <code>ask</code> or <code>deny</code> list, like <code>Bash(npm run *)</code>. Enforced by the harness, checked deny → ask → allow; lists merge across settings files.</dd>
+
+  <dt>Permission mode</dt>
+  <dd>What happens to a tool call no rule matched: <code>default</code> (Manual), <code>acceptEdits</code>, <code>plan</code>, <code>auto</code>, <code>dontAsk</code> or <code>bypassPermissions</code>. Cycle with Shift+Tab.</dd>
+
+  <dt>Sandbox</dt>
+  <dd>An OS-enforced boundary (Seatbelt on macOS, bubblewrap on Linux) on the filesystem writes and network access of Bash commands and their child processes. Off by default.</dd>
+
   <dt>Plugin</dt>
   <dd>An installable bundle of skills, subagents, hooks, MCP servers and more, distributed through a marketplace.</dd>
 </dl>

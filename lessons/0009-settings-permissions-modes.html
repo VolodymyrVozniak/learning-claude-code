@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>09 · Settings, Permissions &amp; Modes — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 09 · Part IV — Enforcement</p>
+<h1>Settings, permissions &amp; modes</h1>
+<p class="subtitle">Parts II and III were about <em>asking</em> Claude to behave. This lesson is about the layer that doesn't ask: which settings file wins, how permission rules really match, the six permission modes, and the sandbox underneath them.</p>
+<div class="meta"><span>≈ 15 minutes</span><span>6 scenarios + 8 questions</span><span>optional 5-minute terminal task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can predict the outcome of any permission rule set, put each setting in the right file, choose a permission mode for a task, and explain what the sandbox adds that rules can't.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>Guidance vs enforcement</h2>
+
+<p>"Never read <code>.env</code>" in CLAUDE.md is a <strong>request</strong>: it's text in context, and the model usually follows it. <code>"deny": ["Read(./.env)"]</code> in settings is a <strong>guarantee</strong>: Claude Code (the harness, not the model) checks every tool call against it before running it
+<span class="sidenote"><a href="https://code.claude.com/docs/en/permissions">Configure permissions</a>.</span>. If something must never happen, it belongs in settings or a hook (lesson 10), not in CLAUDE.md.</p>
+
+<p><strong>Context cost: <span class="tag zero">Zero</span>.</strong> Settings files are read by the harness and never enter the context window. There is one side effect worth knowing: a deny rule with a bare tool name (<code>"Bash"</code>, <code>"WebFetch"</code>) <em>removes that tool from Claude's context entirely</em>, so Claude never sees it. A scoped rule like <code>Bash(curl *)</code> keeps the tool and blocks matching calls.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>Five places for settings, and who wins</h2>
+
+<table>
+  <tr><th style="width:6%">#</th><th style="width:30%">File</th><th>Who it affects</th><th style="width:16%">In git?</th></tr>
+  <tr><td>1</td><td><strong>Managed</strong> (<code>/etc/claude-code/managed-settings.json</code> on Linux, plus <code>managed-settings.d/*.json</code>, MDM, or server-managed)</td><td>Everyone in the org. Nothing can override it.</td><td>No (IT deploys it)</td></tr>
+  <tr><td>2</td><td><strong>Command line</strong> <code>--settings &lt;file-or-json&gt;</code></td><td>This session only</td><td>—</td></tr>
+  <tr><td>3</td><td><code>.claude/settings.local.json</code></td><td>You, in this repo. Lives at the <strong>git repo root</strong>.</td><td>No (git-excluded automatically)</td></tr>
+  <tr><td>4</td><td><code>.claude/settings.json</code></td><td>Everyone working in this repo</td><td>Yes</td></tr>
+  <tr><td>5</td><td><code>~/.claude/settings.json</code></td><td>You, in every project</td><td>No</td></tr>
+</table>
+
+<p>Higher in the table wins <strong>for single values</strong> such as <code>model</code> or <code>outputStyle</code>. Two rules change how you should read that order:</p>
+<ul>
+  <li><strong>Lists merge.</strong> <code>permissions.allow</code>, <code>deny</code>, <code>ask</code> and the sandbox path lists are combined from every file, not replaced. Your personal allow rules and the team's deny rules all apply at once.</li>
+  <li><strong>Deny beats allow across files.</strong> A deny in any file beats an allow in any other, whatever their order in the table. Precedence decides single values; it never lets an allow escape a deny.</li>
+</ul>
+
+<p>Some keys are ignored in repo files for safety. The main one: <code>permissions.defaultMode</code> set to <code>auto</code> or <code>bypassPermissions</code> takes effect only from user, <code>--settings</code> or managed settings, never from <code>.claude/settings.json</code> or <code>settings.local.json</code>. Otherwise cloning a repo could switch off your prompts.</p>
+
+<div class="callout warn">
+<strong>Workspace trust.</strong> In a project's <code>.claude/settings.json</code>, <code>allow</code> rules, <code>additionalDirectories</code> and most <code>env</code> values only apply after you accept the "trust this folder" dialog. <code>deny</code> and <code>ask</code> rules apply straight away. The safe direction is never delayed.
+</div>
+
+<p><strong>Checking what's in effect:</strong> <code>/status</code> lists the setting sources that loaded. <code>/permissions</code> lists every rule and the file it came from. <code>claude doctor</code> reports entries that were rejected. Add <code>"$schema": "https://json.schemastore.org/claude-code-settings.json"</code> to get autocomplete in your editor.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>How a tool call is decided</h2>
+
+<p>Every rule is <code>Tool</code> or <code>Tool(specifier)</code>, in one of three lists. For each call, Claude Code checks:</p>
+
+<pre><span class="file">evaluation order</span>1. deny   matches?  → blocked
+2. ask    matches?  → prompt
+3. allow  matches?  → runs
+4. nothing matched  → the permission mode decides (section 5)</pre>
+
+<p>The first match in that order decides. <strong>Specificity doesn't matter</strong>: a very precise allow can't carve an exception out of a broad deny.</p>
+
+<pre><span class="file">.claude/settings.json</span>{
+  "permissions": {
+    "allow": ["Bash(git push origin feature/*)"],
+    "deny":  ["Bash(git push *)"]
+  }
+}</pre>
+<p><code>git push origin feature/login</code> is <strong>blocked</strong>. The deny matches, so the allow is never checked. Moving the catch-all to <code>ask</code> doesn't help either, because ask is also checked before allow, so feature pushes would prompt too. The pattern that works: <strong>allow only the narrow case and leave the rest unmatched</strong>, so the permission mode decides (in Manual, that's a prompt).</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>Rule syntax that trips people up</h2>
+
+<h3>Bash</h3>
+<table>
+  <tr><th style="width:32%">Rule</th><th>Matches</th><th>Doesn't match</th></tr>
+  <tr><td><code>Bash(npm run test)</code></td><td><code>npm run test</code> exactly</td><td><code>npm run test --watch</code></td></tr>
+  <tr><td><code>Bash(npm run *)</code></td><td><code>npm run build</code>, and bare <code>npm run</code></td><td><code>npm install</code></td></tr>
+  <tr><td><code>Bash(ls *)</code></td><td><code>ls -la</code>, <code>ls</code></td><td><code>lsof</code></td></tr>
+  <tr><td><code>Bash(ls*)</code></td><td><code>ls -la</code>, <strong><code>lsof</code></strong></td><td>—</td></tr>
+  <tr><td><code>Bash(npm run test:*)</code></td><td>Old syntax, same as <code>Bash(npm run test *)</code></td><td>—</td></tr>
+</table>
+
+<ul>
+  <li><strong>Compound commands are split.</strong> For <code>npm test &amp;&amp; git push</code> (also <code>||</code>, <code>;</code>, <code>|</code>, newlines), <em>every</em> part must be allowed. A deny or ask matches any part, including inside <code>$( )</code>.</li>
+  <li><strong>Some wrappers are stripped</strong> before matching: <code>timeout</code>, <code>time</code>, <code>nice</code>, <code>nohup</code>, <code>stdbuf</code>, bare <code>xargs</code>. So <code>timeout 60 npm test</code> matches <code>Bash(npm test *)</code>. Others are <em>not</em> stripped: <code>npx</code>, <code>docker exec</code>, <code>mise exec</code>. <code>Bash(eslint *)</code> doesn't cover <code>npx eslint .</code>.</li>
+  <li><strong>Put the <code>*</code> after the subcommand:</strong> <code>Bash(git log *)</code>, not <code>Bash(git *)</code>, which allows <code>git push --force</code> too.</li>
+  <li><strong>Read-only basics skip prompts in every mode</strong> (with a few exceptions, such as unquoted globs in Manual): <code>ls</code>, <code>cat</code>, <code>grep</code>, <code>find</code>, <code>wc</code>, read-only <code>git</code> and similar. You can't turn that off, but you can gate them with ask or deny rules.</li>
+</ul>
+
+<div class="callout warn">
+<strong>Bash patterns are not a security boundary.</strong> <code>deny: ["Bash(curl *)"]</code> stops <code>curl https://…</code> but not <code>/usr/bin/curl https://…</code> or <code>sh -c 'curl …'</code>. They're good for steering and convenience. To actually stop network access or writes, use the sandbox (section 6) or a hook.
+</div>
+
+<h3>Read and Edit: paths</h3>
+<p>Path rules use gitignore-style patterns. The prefix decides where the path starts:</p>
+<table>
+  <tr><th style="width:26%">Prefix</th><th>Anchored at</th><th style="width:34%">Example</th></tr>
+  <tr><td><code>//</code></td><td>Filesystem root</td><td><code>Read(//etc/ssl/**)</code></td></tr>
+  <tr><td><code>~/</code></td><td>Your home directory</td><td><code>Read(~/.aws/**)</code></td></tr>
+  <tr><td><code>./</code> or nothing</td><td>The current working directory</td><td><code>Read(./.env)</code></td></tr>
+  <tr><td><code>/</code></td><td><strong>The settings file's own base</strong>: the primary working dir for project settings, <code>~/.claude/</code> for user settings</td><td><code>Edit(/migrations/**)</code></td></tr>
+</table>
+
+<p>A worked example. Repo at <code>/home/ana/shop</code>, Claude started there, these rules in <code>~/.claude/settings.json</code> (user):</p>
+<pre><span class="file">~/.claude/settings.json</span>"deny": [
+  "Read(./.env)",          <span class="c"># /home/ana/shop/.env  ✓ blocked</span>
+  "Read(**/.env)",         <span class="c"># any .env below the working dir, e.g. shop/api/.env  ✓</span>
+  "Read(~/.aws/**)",       <span class="c"># /home/ana/.aws/credentials  ✓</span>
+  "Read(/secrets/**)"      <span class="c"># /home/ana/.claude/secrets/…  ✗ NOT shop/secrets!</span>
+]</pre>
+<p>The last one is the classic mistake: a leading <code>/</code> in <em>user</em> settings points inside <code>~/.claude/</code>. Use <code>./secrets/**</code> or <code>//abs/path/**</code> instead.</p>
+
+<ul>
+  <li><strong><code>Edit(...)</code> covers every editing tool.</strong> <code>Write(...)</code>, <code>Grep(...)</code> and <code>Glob(...)</code> path rules don't match anything; use <code>Edit</code> and <code>Read</code>.</li>
+  <li><strong>A Read deny also blocks Edit and Write</strong> on that path, and is applied to Grep, Glob and <code>@file</code> mentions.</li>
+  <li><code>.claudeignore</code> has <strong>no effect</strong>. Move those entries to <code>Read</code> deny rules.</li>
+</ul>
+
+<h3>Other tools</h3>
+<ul>
+  <li><strong>WebFetch:</strong> <code>WebFetch(domain:docs.example.com)</code> is one exact host. <code>WebFetch(domain:*.example.com)</code> matches subdomains at any depth but <em>not</em> <code>example.com</code> itself.</li>
+  <li><strong>MCP</strong> (lesson 08): <code>mcp__server</code> for a whole server, <code>mcp__server__tool</code> for one tool. <code>"mcp__*"</code> works in deny and ask only.</li>
+  <li><strong>Subagents</strong> (lesson 07): <code>Agent(Explore)</code>, <code>Agent(my-reviewer)</code>.</li>
+  <li><strong>Parameter matches</strong> (deny and ask only): <code>Bash(run_in_background:true)</code>, <code>Agent(isolation:worktree)</code>.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span>The six permission modes</h2>
+
+<p>The mode decides what happens to a call that <strong>no rule matched</strong>
+<span class="sidenote"><a href="https://code.claude.com/docs/en/permission-modes">Choose a permission mode</a>.</span>.</p>
+
+<table>
+  <tr><th style="width:20%">Mode</th><th>Runs without asking</th><th style="width:28%">Good for</th></tr>
+  <tr><td><code>default</code> (shown as "Manual")</td><td>Reads. Everything else prompts.</td><td>Sensitive or unfamiliar work</td></tr>
+  <tr><td><code>acceptEdits</code></td><td>Reads, file edits, and <code>mkdir</code>, <code>touch</code>, <code>rm</code>, <code>rmdir</code>, <code>mv</code>, <code>cp</code>, <code>sed</code> inside the working directories</td><td>Iterating, reviewing with <code>git diff</code></td></tr>
+  <tr><td><code>plan</code></td><td>Reads only. Claude researches and proposes a plan, and changes nothing until you approve.</td><td>Exploring before changing</td></tr>
+  <tr><td><code>auto</code></td><td>Everything, but a background classifier model reviews each action and blocks risky ones</td><td>Long tasks with few interruptions</td></tr>
+  <tr><td><code>dontAsk</code></td><td>Only reads and what your allow rules pre-approve. Everything else is <strong>denied</strong> without a prompt.</td><td>Locked-down CI and scripts</td></tr>
+  <tr><td><code>bypassPermissions</code></td><td>Everything (except a few safety checks below)</td><td>Throwaway containers and VMs only</td></tr>
+</table>
+
+<ul>
+  <li><strong>Starting mode:</strong> <code>--permission-mode</code> flag → <code>permissions.defaultMode</code> → built-in default. Since v2.1.283 the built-in default for interactive terminal and VS Code sessions is <strong><code>auto</code></strong>. <code>claude -p</code> and the Agent SDK start in Manual, where anything that would prompt is denied (lesson 14).</li>
+  <li><strong>Shift+Tab</strong> cycles modes. From auto it goes to <code>default</code> → <code>acceptEdits</code> → <code>plan</code>. <code>dontAsk</code> is never in the cycle, and <code>bypassPermissions</code> appears only if you launched with a bypass flag or set it as the default in user or managed settings.</li>
+  <li><strong>Auto mode's classifier</strong> blocks things like <code>curl … | bash</code>, force pushes, production deploys and migrations, <code>terraform destroy</code> and IAM grants by default. Tune it with <code>autoMode</code> settings (user, managed or <code>--settings</code>; not project files).</li>
+</ul>
+
+<div class="callout key">
+<strong>Rules still apply in every mode.</strong> Deny rules block even in <code>bypassPermissions</code>. Ask rules still prompt in auto and bypass, and in <code>dontAsk</code> they become denials. Allow rules do nothing in bypass, since everything is allowed anyway. One surprise in auto mode: <strong>broad allow rules are dropped while you're in it</strong>, such as <code>Bash(*)</code>, <code>Bash(python*)</code> or <code>Agent</code> allows, so the classifier sees those commands. They come back when you leave auto.
+</div>
+
+<p><strong>Never pre-approved by allow rules:</strong> writes to <strong>protected paths</strong>: <code>.git</code>, <code>.claude</code>, <code>.vscode</code>, <code>.idea</code>, <code>.husky</code>, <code>.devcontainer</code>, shell rc files, <code>.gitconfig</code>, <code>.npmrc</code>, <code>.mcp.json</code> and others. They prompt in Manual and acceptEdits, go to the classifier in auto, and are denied in dontAsk. Likewise, <code>rm</code>/<code>rmdir</code> on critical paths (<code>/</code>, <code>~</code>, top-level directories, the working directory itself) asks even in bypass.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">6</span>The sandbox: an OS-level boundary</h2>
+
+<p>Permission rules check what a command <em>looks like</em>. The <strong>sandbox</strong> limits what a command can actually <em>do</em>: the operating system enforces it on Bash commands <strong>and every child process</strong> they start
+<span class="sidenote"><a href="https://code.claude.com/docs/en/sandboxing">Sandboxing</a>.</span>. macOS uses Seatbelt; Linux and WSL2 use <code>bubblewrap</code> and <code>socat</code>. It's <strong>off by default</strong>: turn it on with <code>/sandbox</code> or <code>"sandbox": {"enabled": true}</code>.</p>
+
+<table>
+  <tr><th style="width:18%"></th><th>Default inside the sandbox</th></tr>
+  <tr><td><strong>Writes</strong></td><td>Working directory, temp dir, added directories. Protected paths stay write-denied.</td></tr>
+  <tr><td><strong>Reads</strong></td><td>Most of the machine, <strong>including <code>~/.ssh</code> and <code>~/.aws/credentials</code></strong>. Restrict with <code>filesystem.denyRead</code>.</td></tr>
+  <tr><td><strong>Network</strong></td><td>Through a local proxy. The allowed-domain list <strong>starts empty</strong>; your <code>WebFetch(domain:…)</code> allow rules are added to it.</td></tr>
+</table>
+
+<pre><span class="file">.claude/settings.json</span>{
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": { "allowWrite": ["~/.kube", "/tmp/build"], "denyRead": ["~/.ssh"] },
+    "network":    { "allowedDomains": ["registry.npmjs.org", "pypi.org"] }
+  }
+}</pre>
+<ul>
+  <li><code>autoAllowBashIfSandboxed</code>: sandboxed commands run without a prompt. This is the real productivity win: fewer prompts, and a boundary that's stronger than rules.</li>
+  <li>When a command fails because of the sandbox, Claude can retry it outside with <code>dangerouslyDisableSandbox</code>, which prompts you. <code>"allowUnsandboxedCommands": false</code> removes that escape hatch.</li>
+  <li>Sandbox paths use normal conventions: <code>/tmp/build</code> is absolute. That's different from permission rules, where a leading <code>/</code> is relative.</li>
+  <li><strong>Not covered</strong>: Read, Edit, WebFetch and other built-in tools (rules govern those), MCP servers, hooks, and <code>!</code> shell-mode commands you type yourself.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">7</span>Practice</h2>
+
+<p>Answer before you scroll back up.</p>
+
+<div class="classify" data-options="Managed|.claude/settings.json|.claude/settings.local.json|~/.claude/settings.json">
+  <p class="prompt">Where should each setting live?</p>
+  <ul>
+    <li data-answer=".claude/settings.json">The team agrees nobody's Claude should read <code>./secrets/**</code> in this repo.<span class="why">Team-wide, repo-specific → shared project settings, committed. Deny rules apply even before the folder is trusted.</span></li>
+    <li data-answer="~/.claude/settings.json">You always want <code>Bash(git log *)</code> and <code>Bash(git diff *)</code> allowed, in every repo.<span class="why">Personal and cross-project → user settings. It merges with each repo's rules.</span></li>
+    <li data-answer="Managed">Security requires that <code>bypassPermissions</code> be impossible on every company laptop.<span class="why">Only managed settings can't be overridden: <code>"permissions": {"disableBypassPermissionsMode": "disable"}</code>, deployed by IT.</span></li>
+    <li data-answer=".claude/settings.local.json">In this repo you want <code>Bash(docker compose *)</code> allowed, but teammates don't use Docker.<span class="why">Just you, just here, not committed → local. "Don't ask again" in a prompt writes here too.</span></li>
+    <li data-answer="~/.claude/settings.json">You want to start every session in <code>auto</code> mode.<span class="why"><code>defaultMode: "auto"</code> is ignored in project and local files, so it must go in user settings (or managed).</span></li>
+    <li data-answer=".claude/settings.json">Enable the sandbox with the npm and PyPI registries allowed, for everyone on this repo.<span class="why">A shared, repo-specific setup → committed project settings. Sandbox path and domain lists merge with personal additions.</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q"><code>~/.claude/settings.json</code> allows <code>Bash(terraform apply *)</code>. The repo's <code>.claude/settings.json</code> denies <code>Bash(terraform apply *)</code>. What happens?</p>
+  <ol class="options">
+    <li>Runs: user settings are personal, so they win</li>
+    <li>Prompts, because the two rules conflict</li>
+    <li>Blocked: deny in any file beats allow</li>
+    <li>Runs, because the allow is more specific</li>
+  </ol>
+  <div class="explain">Lists merge across files and deny is checked first. A deny anywhere beats an allow anywhere. File precedence only decides single values like <code>model</code>.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">You allow <code>Bash(eslint *)</code>, but Claude keeps prompting for <code>npx eslint src/</code>. Why?</p>
+  <ol class="options">
+    <li>Allow rules don't apply in auto mode</li>
+    <li><code>npx</code> isn't stripped before matching</li>
+    <li>Rules need the old <code>:*</code> syntax</li>
+    <li>The rule must use the absolute path</li>
+  </ol>
+  <div class="explain">Only some wrappers (<code>timeout</code>, <code>time</code>, <code>nice</code>, <code>nohup</code>…) are stripped before matching. <code>npx eslint src/</code> starts with <code>npx</code>, so add <code>Bash(npx eslint *)</code>.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">Your <strong>user</strong> settings deny <code>Read(/config/prod.yaml)</code>. Claude reads <code>./config/prod.yaml</code> in your repo anyway. Why?</p>
+  <ol class="options">
+    <li>In user settings, <code>/</code> means <code>~/.claude/</code></li>
+    <li>Read rules only apply in Manual mode</li>
+    <li>YAML files are never covered by rules</li>
+    <li>User deny rules are overridden by project allows</li>
+  </ol>
+  <div class="explain">A leading <code>/</code> is relative to the settings file's base: <code>~/.claude/</code> for user settings. Use <code>./config/prod.yaml</code> (relative to the working directory) or <code>//abs/path</code>.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">You deny <code>Bash(curl *)</code> to stop data leaving the machine. What's the gap?</p>
+  <ol class="options">
+    <li>None; it blocks every curl invocation</li>
+    <li>It only works in <code>dontAsk</code> mode</li>
+    <li>Claude can still see the rule and complain</li>
+    <li><code>sh -c 'curl …'</code> or <code>wget</code> still work</li>
+  </ol>
+  <div class="explain">Bash patterns match command text, so other spellings and other tools get through. For a real network boundary, enable the sandbox: its domain allowlist starts empty and the OS enforces it on child processes too.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">A nightly CI job runs Claude with only a few allowed tools. Anything else should fail, not hang on a prompt. Which mode?</p>
+  <ol class="options">
+    <li><code>acceptEdits</code></li>
+    <li><code>dontAsk</code></li>
+    <li><code>bypassPermissions</code></li>
+    <li><code>plan</code></li>
+  </ol>
+  <div class="explain"><code>dontAsk</code> runs reads and what allow rules pre-approve, and denies everything else without prompting. Bypass would allow everything. (<code>claude -p</code> in Manual also denies instead of prompting; <code>dontAsk</code> makes it explicit.)</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">A teammate commits <code>"defaultMode": "bypassPermissions"</code> to the repo's <code>.claude/settings.json</code>. What happens when you open the repo?</p>
+  <ol class="options">
+    <li>You start in bypass mode</li>
+    <li>You get bypass after accepting workspace trust</li>
+    <li>It's ignored; repo files can't set that mode</li>
+    <li>Claude Code refuses to start</li>
+  </ol>
+  <div class="explain"><code>auto</code> and <code>bypassPermissions</code> as <code>defaultMode</code> take effect only from user, <code>--settings</code> or managed settings. A cloned repo can't switch off your prompts.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">You're in <code>bypassPermissions</code>, and settings contain <code>"ask": ["Bash(git push *)"]</code>. Claude runs <code>git push</code>. What happens?</p>
+  <ol class="options">
+    <li>You're prompted</li>
+    <li>It runs: bypass skips everything</li>
+    <li>It's denied</li>
+    <li>The classifier decides</li>
+  </ol>
+  <div class="explain">Explicit ask rules prompt in every mode except <code>dontAsk</code>, where they become denials. Deny rules also hold in bypass. Only allow rules lose meaning there.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">You have <code>allow: ["Bash(*)"]</code> for convenience, then switch to auto mode. Claude's next <code>rm -rf build/</code> gets reviewed by the classifier. Why?</p>
+  <ol class="options">
+    <li>Auto mode ignores all allow rules</li>
+    <li><code>rm</code> is a protected command</li>
+    <li>The allow needs <code>Bash(rm *)</code> explicitly</li>
+    <li>Auto mode drops broad allows like <code>Bash(*)</code></li>
+  </ol>
+  <div class="explain">On entering auto mode, broad allow rules (<code>Bash(*)</code>, <code>Bash(python*)</code>, <code>Agent</code> allows…) are suspended so the classifier sees those commands. Narrow allows still apply, and the broad ones return when you leave auto.</div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> the five settings sources in order; how lists combine; the evaluation order; the four path prefixes; the six modes; what the sandbox restricts that rules can't.</p>
+  <div class="answer">
+    <strong>Order:</strong> managed → <code>--settings</code> → <code>settings.local.json</code> → <code>.claude/settings.json</code> → <code>~/.claude/settings.json</code>. Single values: higher wins. Lists merge.<br>
+    <strong>Evaluation:</strong> deny → ask → allow → mode. First match wins; specificity doesn't matter.<br>
+    <strong>Paths:</strong> <code>//</code> root, <code>~/</code> home, <code>./</code> or bare = cwd, <code>/</code> = settings file's base (user → <code>~/.claude/</code>).<br>
+    <strong>Modes:</strong> default/Manual, acceptEdits, plan, auto (interactive default), dontAsk, bypassPermissions. Deny and ask rules hold in all of them.<br>
+    <strong>Sandbox:</strong> OS-enforced writes and network for Bash and its child processes; off by default; reads are wide open unless you add <code>denyRead</code>.
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: prove a deny rule (≈ 5 min)</h3>
+  <ol>
+    <li>In a scratch directory: <code>git init</code>, then <code>echo 'API_KEY=fake' &gt; .env</code>.</li>
+    <li>Create <code>.claude/settings.json</code> with <code>{"permissions": {"deny": ["Read(./.env)"], "ask": ["Bash(git commit *)"]}}</code>.</li>
+    <li>Start <code>claude</code> and run <code>/permissions</code>: both rules should show, with their source file.</li>
+    <li>Ask <em>"What's in .env?"</em>. The Read is blocked. Then ask it to run <code>cat .env</code> through Bash and note what happens. Whatever you see, remember that only the sandbox's <code>denyRead</code> stops <em>every</em> process from reading the file.</li>
+    <li>Press Shift+Tab until <code>⏵⏵ accept edits on</code>, then ask Claude to commit. The ask rule still prompts.</li>
+    <li>Run <code>/status</code> and look at the setting sources.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/permissions"><strong>Configure permissions</strong></a> (official docs): the full rule syntax with match tables. Then skim <a href="https://code.claude.com/docs/en/permission-modes">Permission modes</a> and <a href="https://code.claude.com/docs/en/sandboxing">Sandboxing</a>. ≈ 30 min together. <a href="https://code.claude.com/docs/en/settings">Settings</a> lists every key.
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Audit my ~/.claude/settings.json and this repo's settings: which rules never match, and which allows are broader than they look?"</em> or <em>"Draft a sandbox config for this repo that only reaches our package registries."</em>
+</div>
+
+<div class="pager">
+  <a href="0008-mcp-servers.html">← 08 · MCP servers</a>
+  <span style="color:var(--ink-soft)">Next: 10 · Hooks →</span>
+</div>
+
+</main>
+</body>
+</html>

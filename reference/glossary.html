@@ -90,6 +90,9 @@
   <dt>Hook</dt>
   <dd>A handler (shell command, HTTP call, MCP tool, or prompt) the harness runs on a lifecycle event such as <code>PreToolUse</code>.</dd>
 
+  <dt>Hook matcher</dt>
+  <dd>The filter on a hook group. Only name characters and <code>|</code> means exact names (<code>Edit|Write</code>); anything else is a regular expression (<code>mcp__github__.*</code>). Exit 2 from a hook blocks; other non-zero codes don't.</dd>
+
   <dt>MCP server</dt>
   <dd>An external process or service that speaks the Model Context Protocol and gives Claude extra tools, resources and prompts.</dd>
 

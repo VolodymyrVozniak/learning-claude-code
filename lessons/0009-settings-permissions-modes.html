@@ -144,7 +144,7 @@
 <table>
   <tr><th style="width:20%">Mode</th><th>Runs without asking</th><th style="width:28%">Good for</th></tr>
   <tr><td><code>default</code> (shown as "Manual")</td><td>Reads. Everything else prompts.</td><td>Sensitive or unfamiliar work</td></tr>
-  <tr><td><code>acceptEdits</code></td><td>Reads, file edits, and <code>mkdir</code>, <code>touch</code>, <code>rm</code>, <code>rmdir</code>, <code>mv</code>, <code>cp</code>, <code>sed</code> inside the working directories</td><td>Iterating, reviewing with <code>git diff</code></td></tr>
+  <tr><td><code>acceptEdits</code></td><td>Reads, file edits, and <code>mkdir</code>, <code>touch</code>, <code>rm</code>, <code>rmdir</code>, <code>cp</code>, <code>sed</code> inside the working directories. (<code>mv</code> asks every time since v2.1.340.)</td><td>Iterating, reviewing with <code>git diff</code></td></tr>
   <tr><td><code>plan</code></td><td>Reads only. Claude researches and proposes a plan, and changes nothing until you approve.</td><td>Exploring before changing</td></tr>
   <tr><td><code>auto</code></td><td>Everything, but a background classifier model reviews each action and blocks risky ones</td><td>Long tasks with few interruptions</td></tr>
   <tr><td><code>dontAsk</code></td><td>Only reads and what your allow rules pre-approve. Everything else is <strong>denied</strong> without a prompt.</td><td>Locked-down CI and scripts</td></tr>
@@ -333,7 +333,7 @@
 
 <div class="pager">
   <a href="0008-mcp-servers.html">← 08 · MCP servers</a>
-  <span style="color:var(--ink-soft)">Next: 10 · Hooks →</span>
+  <a href="0010-hooks.html">10 · Hooks →</a>
 </div>
 
 </main>

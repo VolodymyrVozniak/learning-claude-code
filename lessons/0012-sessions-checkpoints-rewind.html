@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12 · Sessions, Checkpoints &amp; /rewind — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 12 · Part V — Workflows</p>
+<h1>Sessions, checkpoints &amp; /rewind</h1>
+<p class="subtitle">How to come back to work, branch it, and undo it. This lesson covers what a session is, what resuming really restores, how to fork safely, and exactly what <code>/rewind</code> can and can't put back.</p>
+<div class="meta"><span>≈ 12 minutes</span><span>6 scenarios + 7 questions</span><span>optional 5-minute terminal task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can resume the right session with the right flags, branch a conversation instead of overwriting it, and use <code>/rewind</code> with a clear idea of where it stops and git has to take over.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>What a session is</h2>
+
+<p>A <strong>session</strong> is one conversation, saved as it happens to a JSONL transcript at <code>~/.claude/projects/&lt;project&gt;/&lt;session-id&gt;.jsonl</code>
+<span class="sidenote"><a href="https://code.claude.com/docs/en/sessions">Manage sessions</a>.</span>. Sessions are stored per project directory. Every <code>claude</code> you start is a new session with a fresh context window, unless you ask to continue one.</p>
+
+<ul>
+  <li><strong>Transcripts are plain files on your disk.</strong> Anything Claude read, including a secret it shouldn't have, is in there. Lesson 09's <code>Read</code> deny rules keep secrets out in the first place. <code>cleanupPeriodDays</code> (default 30) controls how long they're kept.</li>
+  <li><strong>Context cost:</strong> an old session costs nothing until you resume it. When you do, the history is restored <strong>from the last compaction summary onward</strong>, not the full original transcript (lesson 02). A session compacted three times comes back as a summary plus the recent part.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>Coming back: continue and resume</h2>
+
+<table>
+  <tr><th style="width:38%">Command</th><th>What it does</th></tr>
+  <tr><td><code>claude --continue</code> (<code>-c</code>)</td><td>The most recent session in <strong>this directory</strong>. Skips <code>-p</code> and SDK sessions unless you also pass <code>-p</code>.</td></tr>
+  <tr><td><code>claude --resume</code> (<code>-r</code>)</td><td>Opens the session picker</td></tr>
+  <tr><td><code>claude --resume auth-refactor</code></td><td>Straight to a session by name, ID or <code>.jsonl</code> path</td></tr>
+  <tr><td><code>claude --from-pr 482</code></td><td>Sessions linked to that pull request</td></tr>
+  <tr><td><code>/resume</code></td><td>Switch to another session from inside one</td></tr>
+</table>
+
+<p><strong>Name sessions you'll come back to.</strong> <code>claude -n auth-refactor</code> at start, <code>/rename auth-refactor</code> later, or <code>/clear auth-refactor</code>, which names the session you're <em>leaving</em> and starts a fresh one. Names beat scrolling through generated titles.</p>
+
+<p><strong>In the picker:</strong> type to search, <kbd>Space</kbd> to preview, <kbd>Ctrl+B</kbd> to filter to the current branch, <kbd>Ctrl+W</kbd> for other worktrees, <kbd>Ctrl+A</kbd> for all projects, <kbd>Ctrl+R</kbd> to rename. You can also paste a PR URL to find its session.</p>
+
+<h3>What comes back, and what doesn't</h3>
+<table>
+  <tr><th style="width:50%">Restored on resume</th><th>Not restored: pass the flag again</th></tr>
+  <tr><td>Conversation (from the last compaction summary)<br>Model<br>Permission mode (in most cases)<br>An active <code>/goal</code><br>Scheduled tasks for that session</td><td><code>--mcp-config</code><br><code>--plugin-dir</code><br><code>--add-dir</code><br><code>--settings</code><br><code>--tools</code> / <code>--allowedTools</code> / <code>--disallowedTools</code><br><code>--fallback-model</code></td></tr>
+</table>
+
+<div class="callout warn">
+<strong>The flags trap.</strong> You started with <code>claude --add-dir ../shared-lib</code>. Tomorrow, <code>claude -c</code> brings back the conversation, which mentions <code>../shared-lib</code> everywhere, but the session has no access to it. Pass the same flags again: <code>claude -c --add-dir ../shared-lib</code>.
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>Branching instead of overwriting</h2>
+
+<p>Sometimes you want to try a different direction <em>and</em> keep the current one. <strong>Forking</strong> copies the history into a new session with a new ID; the original is untouched.</p>
+
+<pre><span class="file">terminal</span>/branch try-graphql                      <span class="c"># inside a session: fork it, continue in the copy</span>
+claude --continue --fork-session          <span class="c"># fork the latest session from the shell</span>
+claude --resume auth-refactor --fork-session</pre>
+
+<div class="callout warn">
+<strong>Don't resume one session in two terminals.</strong> Both write to the same transcript, and when you resume it later, messages from one of them can be missing. If you want two parallel lines of work from one starting point, use <code>--fork-session</code> in each terminal. (For parallel <em>file</em> changes you also need separate working copies: that's lesson 13, worktrees.)
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>Checkpoints and /rewind</h2>
+
+<p>Every prompt you send that starts a turn creates a <strong>checkpoint</strong>: Claude Code records the files its editing tools change, so it can put them back
+<span class="sidenote"><a href="https://code.claude.com/docs/en/checkpointing">Checkpointing</a>.</span>. It keeps the 100 most recent checkpoints. They're saved with the session, so they work after a resume.</p>
+
+<p>Open the menu with <code>/rewind</code> (or <code>/undo</code>), or press <kbd>Esc</kbd> <kbd>Esc</kbd> on an empty prompt. Pick the message to go back to, then an action:</p>
+
+<table>
+  <tr><th style="width:34%">Action</th><th>Files</th><th>Conversation</th><th style="width:26%">Use when</th></tr>
+  <tr><td><strong>Restore code and conversation</strong></td><td>Back to that point</td><td>Back to that point</td><td>The whole approach was wrong</td></tr>
+  <tr><td><strong>Restore conversation</strong></td><td>Kept</td><td>Back to that point</td><td>Keep the code, re-ask differently</td></tr>
+  <tr><td><strong>Restore code</strong></td><td>Back to that point</td><td>Kept</td><td>Undo the edits; Claude still knows what failed</td></tr>
+  <tr><td><strong>Summarize from here</strong></td><td>Kept</td><td>Later part becomes a summary</td><td>A side quest bloated the context (lesson 02)</td></tr>
+  <tr><td><strong>Summarize up to here</strong></td><td>Kept</td><td>Earlier part becomes a summary</td><td>Long setup, recent work matters</td></tr>
+</table>
+
+<p>"Restore code" is underrated: Claude keeps the memory of the failed attempt, so its second try avoids the same mistake.</p>
+
+<h3>What rewind can't put back</h3>
+<ul>
+  <li><strong>Files changed only through Bash</strong> (<code>sed -i</code>, <code>npm install</code>, a code generator) aren't tracked. Once Claude's edit tools have touched a file, later Bash changes to it are tracked too.</li>
+  <li><strong>Subagent edits</strong> aren't restored. The one exception is a skill with <code>context: fork</code> running in the foreground.</li>
+  <li><strong>Your own edits can be lost.</strong> Restoring a file Claude touched puts back Claude's snapshot, discarding changes you or another session made to it afterwards. Files Claude never touched stay as they are.</li>
+  <li><strong>Anything outside the files:</strong> a database migration, a <code>git push</code>, a deploy, an API call. Rewind restores files on your disk, nothing else.</li>
+  <li><strong>Symlinks and hard links</strong> are skipped, with a warning.</li>
+</ul>
+
+<div class="callout key">
+The docs put it plainly: checkpoints are <strong>not a replacement for version control</strong>. Use rewind for quick undo inside a session; commit to git for anything you'd be upset to lose.
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span>Choosing the control</h2>
+
+<table>
+  <tr><th style="width:44%">Situation</th><th>Use</th></tr>
+  <tr><td>Claude's last few edits went the wrong way</td><td><code>/rewind</code> → Restore code (and maybe conversation)</td></tr>
+  <tr><td>Want to explore an alternative and keep the current line</td><td><code>/branch</code></td></tr>
+  <tr><td>Switching to an unrelated task</td><td><code>/clear name</code> (old one stays resumable)</td></tr>
+  <tr><td>Same task, context getting full</td><td><code>/compact</code>, or rewind → Summarize</td></tr>
+  <tr><td>Picking yesterday's work back up</td><td><code>claude -c</code> or <code>claude -r name</code>, with the same flags</td></tr>
+  <tr><td>Undo something a <code>git commit</code> or <code>npm install</code> did</td><td>git, not rewind</td></tr>
+</table>
+
+<!-- ====================================================== -->
+<h2><span class="num">6</span>Practice</h2>
+
+<div class="classify" data-options="/rewind: restore code|/rewind: restore conversation|/branch|/clear|claude -c|git">
+  <p class="prompt">Which control fits each situation?</p>
+  <ul>
+    <li data-answer="/rewind: restore code">Claude refactored three files with its edit tools and broke the build. You want the files back, but Claude should remember why the refactor failed.<span class="why">Files back, conversation kept, so the failure stays in Claude's memory for the next try.</span></li>
+    <li data-answer="/rewind: restore conversation">The code Claude wrote is fine, but your follow-up question sent it down a pointless path. You want to ask differently.<span class="why">Keep the files, rewind the conversation to before the bad question.</span></li>
+    <li data-answer="/branch">Halfway through a REST design, you want to see how GraphQL would look without losing the REST conversation.<span class="why">Fork: a copy to explore, with the original untouched.</span></li>
+    <li data-answer="/clear">You finished the billing bug and now want to work on unrelated CI config.<span class="why">Fresh context for a new task. <code>/clear billing-bug</code> names the old session so you can find it later.</span></li>
+    <li data-answer="claude -c">You closed the terminal last night mid-task and want to continue in the same repo.<span class="why">Most recent session in this directory. Pass the same <code>--add-dir</code> or <code>--settings</code> flags you started with.</span></li>
+    <li data-answer="git">Claude ran a codemod through Bash that rewrote 200 files it had never edited with its own tools.<span class="why">Bash-only changes to untouched files aren't in checkpoints. <code>git restore</code> or <code>git stash</code> is the undo.</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">You started with <code>claude --add-dir ../infra</code>. Next day you run <code>claude -c</code> and Claude can't read <code>../infra</code>. Why?</p>
+  <ol class="options">
+    <li>The session expired overnight</li>
+    <li><code>--add-dir</code> isn't restored on resume</li>
+    <li><code>-c</code> only restores the last message</li>
+    <li>The directory needs the trust dialog again</li>
+  </ol>
+  <div class="explain">Resume restores the conversation, model and permission mode, but not launch flags like <code>--add-dir</code>, <code>--settings</code>, <code>--mcp-config</code> or tool lists. Run <code>claude -c --add-dir ../infra</code>.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">You want to continue one session in two terminals at once, trying two approaches. What should you do?</p>
+  <ol class="options">
+    <li><code>claude -r name</code> in both terminals</li>
+    <li><code>claude -c</code> in both; they sync</li>
+    <li><code>/clear</code> in one of them</li>
+    <li><code>--fork-session</code> in each terminal</li>
+  </ol>
+  <div class="explain">Resuming the same session twice makes both write one transcript, and messages can go missing later. Forking gives each its own copy. If both will edit files, give each its own worktree too (lesson 13).</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">After Claude edited <code>app.py</code>, you fixed a typo in it yourself. Then you rewind code to before Claude's edit. What happens to your fix?</p>
+  <ol class="options">
+    <li>It's lost with Claude's edit</li>
+    <li>It's kept; only Claude's lines change</li>
+    <li>Rewind refuses because of conflicts</li>
+    <li>It's saved to a backup file</li>
+  </ol>
+  <div class="explain">Restoring puts back Claude's snapshot of the file, so later changes by you or another session are discarded. Commit or stash your own edits before rewinding if they matter.</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">Claude ran a database migration, then you rewind code and conversation to before it. What state is the database in?</p>
+  <ol class="options">
+    <li>Rolled back with the checkpoint</li>
+    <li>Rolled back only if the migration file is restored</li>
+    <li>Still migrated</li>
+    <li>Locked until you confirm</li>
+  </ol>
+  <div class="explain">Checkpoints track local files Claude's edit tools change. Databases, pushes, deploys and API calls are outside the files, so they stay done. Lesson 09's ask rules and lesson 10's hooks are how you gate them in advance.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">You resume a long session that auto-compacted twice. What's in Claude's context?</p>
+  <ol class="options">
+    <li>The full original transcript</li>
+    <li>The last compaction summary onward</li>
+    <li>Only your last prompt</li>
+    <li>Nothing until you run <code>/context</code></li>
+  </ol>
+  <div class="explain">Resume restores history from the last compaction summary onward, plus the usual startup items (CLAUDE.md, skill descriptions…). The full transcript stays in the JSONL file on disk.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">Why is "Restore code" (keeping the conversation) often better than restoring both?</p>
+  <ol class="options">
+    <li>It's faster to run</li>
+    <li>It also undoes Bash changes</li>
+    <li>It frees more context</li>
+    <li>Claude remembers what failed</li>
+  </ol>
+  <div class="explain">The files go back, but the failed attempt stays in the conversation, so Claude's next try can avoid the same mistake. Restore both when the whole conversation went off track.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">Which is the best way to make a session easy to find next week?</p>
+  <ol class="options">
+    <li>Name it: <code>-n</code>, <code>/rename</code> or <code>/clear name</code></li>
+    <li>Keep the terminal open</li>
+    <li>Copy the JSONL file somewhere</li>
+    <li>Ask Claude to remember it in CLAUDE.md</li>
+  </ol>
+  <div class="explain">A named session opens directly with <code>claude --resume name</code> and is easy to search for in the picker. <code>/clear name</code> names the session you're leaving.</div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> continue vs resume vs fork; what resume does and doesn't restore; the five rewind actions; four things rewind can't undo.</p>
+  <div class="answer">
+    <strong>Commands:</strong> <code>-c</code> latest here; <code>-r [name]</code> picker or by name; <code>--fork-session</code> / <code>/branch</code> copy into a new session.<br>
+    <strong>Resume:</strong> conversation from last compaction, model, permission mode, <code>/goal</code>. Not launch flags (<code>--add-dir</code>, <code>--settings</code>, <code>--mcp-config</code>, tool lists).<br>
+    <strong>Rewind:</strong> restore code and conversation / conversation / code; summarize from here / up to here.<br>
+    <strong>Can't undo:</strong> Bash-only changes, subagent edits, remote side effects (DB, push, deploy). And it overwrites your own later edits to files Claude touched.
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: rewind and branch (≈ 5 min)</h3>
+  <ol>
+    <li>In a scratch git repo: <code>claude -n rewind-demo</code>.</li>
+    <li>Ask: <em>"Create greet.py with a function that greets a user by name."</em> Then: <em>"Rewrite it to use a class instead."</em></li>
+    <li>Press <kbd>Esc</kbd> <kbd>Esc</kbd>, pick the second prompt, and choose <strong>Restore code</strong>. Check <code>greet.py</code>: the function version is back, and Claude still remembers the class attempt.</li>
+    <li>Run <code>/branch class-version</code>, then ask Claude to redo the class version. Exit.</li>
+    <li>Run <code>claude -r</code>: you'll find both <code>rewind-demo</code> and <code>class-version</code>. Press <kbd>Space</kbd> on one to preview it.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/checkpointing"><strong>Checkpointing</strong></a> (≈ 8 min) and <a href="https://code.claude.com/docs/en/sessions">Manage sessions</a> (≈ 15 min), official docs. The sessions page also covers background sessions (<code>claude attach</code>, <code>claude agents</code>).
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Find last week's session about the auth refactor in ~/.claude/projects and summarize what was decided"</em>.
+</div>
+
+<div class="pager">
+  <a href="0011-choosing-the-right-tool.html">← 11 · Choosing the right tool</a>
+  <span style="color:var(--ink-soft)">Next: 13 · Worktrees &amp; parallel sessions →</span>
+</div>
+
+</main>
+</body>
+</html>

@@ -41,6 +41,12 @@
   <dd>Replacing the conversation with a summary, either manually (<code>/compact [focus]</code>) or automatically near the limit. Root CLAUDE.md, unscoped rules, auto memory and invoked skills (capped) are re-injected afterwards. Path-scoped rules and nested CLAUDE.md are not.
     <span class="avoid">Avoid: "clearing" (that's <code>/clear</code>, which starts an empty conversation)</span></dd>
 
+  <dt>Session</dt>
+  <dd>One saved conversation (a JSONL transcript under <code>~/.claude/projects/</code>). Reopen with <code>claude -c</code> or <code>claude -r</code>; copy into a new session with <code>/branch</code> or <code>--fork-session</code>. Launch flags such as <code>--add-dir</code> aren't restored.</dd>
+
+  <dt>Checkpoint</dt>
+  <dd>A snapshot of the files Claude's edit tools change, taken for each prompt that starts a turn. <code>/rewind</code> restores code, conversation or both. Doesn't cover Bash-only changes, subagent edits or anything outside your files.</dd>
+
   <dt>System reminder</dt>
   <dd>Text the harness adds to the context by itself, such as a note that a file changed on disk or commit attribution lines.</dd>
 

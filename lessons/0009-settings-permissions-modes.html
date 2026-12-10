@@ -172,7 +172,7 @@
 <table>
   <tr><th style="width:18%"></th><th>Default inside the sandbox</th></tr>
   <tr><td><strong>Writes</strong></td><td>Working directory, temp dir, added directories. Protected paths stay write-denied.</td></tr>
-  <tr><td><strong>Reads</strong></td><td>Most of the machine, <strong>including <code>~/.ssh</code> and <code>~/.aws/credentials</code></strong>. Restrict with <code>filesystem.denyRead</code>.</td></tr>
+  <tr><td><strong>Reads</strong></td><td>Most of the machine. Since v2.1.341, saved SSH and cloud logins (such as <code>~/.ssh</code> and <code>~/.aws/credentials</code>) are blocked by default; re-open one with <code>filesystem.allowRead</code>. Restrict anything else with <code>filesystem.denyRead</code>.</td></tr>
   <tr><td><strong>Network</strong></td><td>Through a local proxy. The allowed-domain list <strong>starts empty</strong>; your <code>WebFetch(domain:…)</code> allow rules are added to it.</td></tr>
 </table>
 
@@ -181,7 +181,7 @@
     "enabled": true,
     "autoAllowBashIfSandboxed": true,
     "allowUnsandboxedCommands": false,
-    "filesystem": { "allowWrite": ["~/.kube", "/tmp/build"], "denyRead": ["~/.ssh"] },
+    "filesystem": { "allowWrite": ["~/.kube", "/tmp/build"], "denyRead": ["~/Documents"] },
     "network":    { "allowedDomains": ["registry.npmjs.org", "pypi.org"] }
   }
 }</pre>
@@ -304,7 +304,7 @@
     <strong>Evaluation:</strong> deny → ask → allow → mode. First match wins; specificity doesn't matter.<br>
     <strong>Paths:</strong> <code>//</code> root, <code>~/</code> home, <code>./</code> or bare = cwd, <code>/</code> = settings file's base (user → <code>~/.claude/</code>).<br>
     <strong>Modes:</strong> default/Manual, acceptEdits, plan, auto (interactive default), dontAsk, bypassPermissions. Deny and ask rules hold in all of them.<br>
-    <strong>Sandbox:</strong> OS-enforced writes and network for Bash and its child processes; off by default; reads are wide open unless you add <code>denyRead</code>.
+    <strong>Sandbox:</strong> OS-enforced writes and network for Bash and its child processes; off by default; reads are mostly open (saved SSH and cloud logins blocked since v2.1.341) unless you add <code>denyRead</code>.
   </div>
 </div>
 

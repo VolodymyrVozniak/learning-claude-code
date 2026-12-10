@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11 · Choosing the Right Tool — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 11 · Part IV — Enforcement</p>
+<h1>Choosing the right tool</h1>
+<p class="subtitle">Ten lessons, nine extension points. This one is mostly practice: a decision path, three real setups that combine several features, the misfits people build most often, and a lot of scenarios.</p>
+<div class="meta"><span>≈ 15 minutes</span><span>13 scenarios + 8 questions</span><span>optional 10-minute audit of your own setup</span></div>
+
+<p><strong>By the end of this lesson</strong> you can take any "I want Claude to…" request and name the feature (or the combination) that fits, and say what it costs in context. That's the first success criterion of this course.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>The decision path</h2>
+
+<p>Ask these questions in order. The first "yes" is usually your answer. Keep the <a href="../reference/feature-map.html">feature map</a> open for the context cost of each.</p>
+
+<table>
+  <tr><th style="width:4%">#</th><th style="width:44%">Question</th><th>If yes</th></tr>
+  <tr><td>1</td><td>Must it <strong>never</strong> happen, whatever the model thinks?</td><td>Fixed pattern → <strong>permission deny/ask rule</strong>. Needs logic → <strong>PreToolUse hook</strong>. Must hold for every process → add the <strong>sandbox</strong>. (Lessons 09–10)</td></tr>
+  <tr><td>2</td><td>Must it <strong>always</strong> happen at a fixed point: after an edit, before stopping, at session start?</td><td><strong>Hook</strong> (lesson 10)</td></tr>
+  <tr><td>3</td><td>Does Claude need <strong>access</strong> to a system it can't reach (behind auth, no good CLI)?</td><td><strong>MCP server</strong>. If a solid CLI exists, let Claude use it via Bash, guided by CLAUDE.md or a skill. (Lesson 08)</td></tr>
+  <tr><td>4</td><td>Is it a <strong>procedure</strong> or a body of knowledge only some tasks need?</td><td><strong>Skill</strong>. Side effects (deploy, publish) → <code>disable-model-invocation: true</code>. (Lesson 06)</td></tr>
+  <tr><td>5</td><td>Would the work <strong>flood your context</strong>, need a fresh perspective, or run in parallel?</td><td><strong>Subagent</strong> (lesson 07)</td></tr>
+  <tr><td>6</td><td>Is it a convention that matters only for <strong>some files</strong>?</td><td><strong>Rule with <code>paths:</code></strong> (lesson 04)</td></tr>
+  <tr><td>7</td><td>Is it a short fact or convention that matters in <strong>most sessions</strong>?</td><td><strong>CLAUDE.md</strong> (lesson 03)</td></tr>
+  <tr><td>8</td><td>Do you want to change <strong>how Claude works and talks</strong> in general, not what it knows about this project?</td><td><strong>Output style</strong> (lesson 05)</td></tr>
+  <tr><td>9</td><td>Does a <strong>second repository</strong> need the same setup?</td><td><strong>Plugin</strong> (lesson 17)</td></tr>
+</table>
+
+<p>Why enforcement comes first: the other features are all text the model reads and usually follows. If a mistake would be expensive, "usually" isn't enough, so settle that question before anything else.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>Real setups combine layers</h2>
+
+<p>One concern often needs several features, each doing a different job: <strong>explain</strong>, <strong>forbid</strong>, <strong>check</strong>, <strong>automate</strong>. Three examples:</p>
+
+<h3>Infrastructure: "don't break prod with Terraform"</h3>
+<table>
+  <tr><th style="width:22%">Layer</th><th>What it does</th></tr>
+  <tr><td>CLAUDE.md</td><td>One line: "Infra changes go plan → PR review → apply in CI. Never apply locally." Gives Claude the <em>why</em>, so it plans the right workflow.</td></tr>
+  <tr><td>Deny rules</td><td><code>Bash(terraform apply *)</code>, <code>Bash(terraform destroy *)</code>: blocked whatever the mode.</td></tr>
+  <tr><td>PreToolUse hook</td><td>Runs <code>terraform workspace show</code>; refuses state-changing commands (<code>import</code>, <code>state rm</code>) when it's <code>prod</code>. Logic a rule can't express.</td></tr>
+  <tr><td>Skill <code>/tf-review</code></td><td>Runs <code>plan</code>, summarizes the diff and flags replacements. Loaded only when you use it.</td></tr>
+</table>
+
+<h3>Analytics: "answer questions from the warehouse"</h3>
+<table>
+  <tr><th style="width:22%">Layer</th><th>What it does</th></tr>
+  <tr><td>MCP server (project scope)</td><td>Access: <code>run_query</code> and <code>describe_table</code> tools, token from each person's env.</td></tr>
+  <tr><td>Skill <code>metrics</code></td><td>Knowledge: how "active user" and "churn" are defined. Claude loads it when a question mentions them.</td></tr>
+  <tr><td>Subagent <code>data-explorer</code></td><td>Isolation: runs the ten exploratory queries; only the answer and the final SQL come back.</td></tr>
+  <tr><td>Permissions</td><td>Allow <code>mcp__warehouse__run_query</code>; deny <code>mcp__warehouse__execute_write</code>.</td></tr>
+</table>
+
+<h3>TypeScript app: "keep the codebase consistent"</h3>
+<table>
+  <tr><th style="width:22%">Layer</th><th>What it does</th></tr>
+  <tr><td>CLAUDE.md</td><td>"pnpm, not npm. <code>pnpm test</code>, <code>pnpm typecheck</code>." Short, always relevant.</td></tr>
+  <tr><td>Rule, <code>paths: **/*.test.ts</code></td><td>Testing conventions, loaded only when Claude touches a test file.</td></tr>
+  <tr><td>PostToolUse hook</td><td>Prettier on every edited file.</td></tr>
+  <tr><td>Stop hook</td><td><code>pnpm typecheck</code> must pass before Claude finishes.</td></tr>
+</table>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>The misfits people build most often</h2>
+
+<table>
+  <tr><th style="width:36%">Misfit</th><th style="width:30%">Why it hurts</th><th>Better</th></tr>
+  <tr><td>"NEVER do X" in CLAUDE.md, in capitals</td><td>Still a request. Capitals make current models over-apply it elsewhere.</td><td>Deny rule or hook. Keep one calm line in CLAUDE.md for the <em>why</em>.</td></tr>
+  <tr><td>A runbook pasted into CLAUDE.md</td><td>Paid for in every request, used once a week</td><td>Skill: description always loaded, body on demand</td></tr>
+  <tr><td>Language-specific conventions in the root CLAUDE.md of a mixed repo</td><td>Python rules sit in context during TypeScript work</td><td>Rules with <code>paths:</code></td></tr>
+  <tr><td>An MCP server wrapping a CLI that works fine</td><td>Another process to maintain; tool names in context</td><td>Let Claude use the CLI; a skill if it needs guidance</td></tr>
+  <tr><td>A subagent for a two-file change</td><td>Startup cost and lost context; Claude has to re-read what it knew</td><td>Do it in the main conversation</td></tr>
+  <tr><td>A hook doing what <code>"deny": ["Read(./.env)"]</code> does</td><td>Code to maintain for a fixed pattern</td><td>A permission rule</td></tr>
+  <tr><td>Project conventions in an output style</td><td>Replaces part of the system prompt; meant for <em>how</em> Claude works, not project facts</td><td>CLAUDE.md or rules</td></tr>
+  <tr><td>A deploy skill Claude can invoke on its own</td><td>Claude may decide it's time to deploy</td><td><code>disable-model-invocation: true</code></td></tr>
+</table>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>Practice</h2>
+
+<p>Use the decision path. Some scenarios have two reasonable answers; pick the best fit and read the explanation.</p>
+
+<div class="classify" data-options="CLAUDE.md|Rule with paths|Skill|Subagent|MCP server|Permission rule|Hook|Output style">
+  <p class="prompt">Which feature fits best?</p>
+  <ul>
+    <li data-answer="CLAUDE.md">"Use pnpm, never npm" in a TypeScript repo.<span class="why">Short, relevant in almost every session → CLAUDE.md. If Claude still slips, add <code>Bash(npm *)</code> to deny.</span></li>
+    <li data-answer="Rule with paths">The repo is TypeScript, but <code>notebooks/</code> is Python and there you always use Polars, not pandas.<span class="why">Only matters for some files → a rule with <code>paths: notebooks/**</code>. Zero cost during TypeScript work.</span></li>
+    <li data-answer="Permission rule">Claude must never read anything under <code>secrets/</code>.<span class="why">A fixed path pattern that must hold → <code>"deny": ["Read(./secrets/**)"]</code>. A Read deny also blocks Edit and Write.</span></li>
+    <li data-answer="Hook">Run <code>terraform fmt</code> after every <code>.tf</code> edit.<span class="why">Must always happen after an edit → <code>PostToolUse</code> hook on <code>Edit|Write</code>.</span></li>
+    <li data-answer="Skill">A weekly release-notes procedure: collect merged PRs, group them, draft notes. Run only when you ask.<span class="why">A procedure used sometimes → a skill, with <code>disable-model-invocation: true</code> so it runs only when you type it (zero context until then).</span></li>
+    <li data-answer="MCP server">Pull run metrics from the team's experiment tracker, an internal API behind SSO with no CLI.<span class="why">Access to a system Claude can't reach → MCP server.</span></li>
+    <li data-answer="Subagent">Find every caller of a deprecated function across a 3,000-file monorepo; you only need the list.<span class="why">Lots of searching, small answer → a subagent (Explore). Only the list lands in your context.</span></li>
+    <li data-answer="Hook">Refuse <code>kubectl</code> commands when the current context is the production cluster.<span class="why">Depends on state (the kube context), which a rule can't check → <code>PreToolUse</code> hook.</span></li>
+    <li data-answer="Hook">Already-applied migrations in <code>db/migrations/</code> must never be edited, but new ones must be creatable.<span class="why">A path deny would block new migrations too. "Already applied" needs logic (check the migrations table or git history) → <code>PreToolUse</code> hook on <code>Edit|Write</code>.</span></li>
+    <li data-answer="Output style">During an onboarding week, you want Claude to explain its choices as it works, in every project.<span class="why">Changes how Claude works and talks, not what it knows → output style (the built-in Explanatory).</span></li>
+    <li data-answer="Subagent">A code review that shouldn't share your session's assumptions, using read-only tools.<span class="why">Fresh context and restricted tools → a subagent. (A skill with <code>context: fork</code> also works; both start without your conversation.)</span></li>
+    <li data-answer="Rule with paths">Helm chart conventions that only matter in <code>charts/</code>.<span class="why">File-scoped knowledge → <code>paths: charts/**</code>. A nested <code>charts/CLAUDE.md</code> would also work; rules can match across folders with globs.</span></li>
+    <li data-answer="Hook">Don't let Claude finish while <code>dbt test</code> fails.<span class="why">A check at a fixed point (end of turn) that sends Claude back to work → <code>Stop</code> hook with exit 2.</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">Your CLAUDE.md is 900 lines; 600 of them are a deploy runbook used once a week. What's the best move?</p>
+  <ol class="options">
+    <li>Move it to an unscoped rule file</li>
+    <li>Move it to an output style</li>
+    <li>Move it to a skill</li>
+    <li>Leave it; context is large now</li>
+  </ol>
+  <div class="explain">A skill keeps only its description in context; the body loads when used. An unscoped rule is loaded at start just like CLAUDE.md, so it saves nothing. Make it <code>disable-model-invocation: true</code> since deploys have side effects.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">CLAUDE.md says "Never force push". It happened anyway. What do you add?</p>
+  <ol class="options">
+    <li>A deny or ask rule for force pushes</li>
+    <li>The same line again, in capitals</li>
+    <li>A rule file with the same line</li>
+    <li>An output style that forbids it</li>
+  </ol>
+  <div class="explain">Only settings and hooks are enforced. <code>Bash(git push --force *)</code> doesn't catch <code>-f</code> or <code>--force-with-lease</code>, so list the variants or use a <code>PreToolUse</code> hook that parses the command. (Auto mode's classifier also blocks force pushes by default.)</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">Which one adds nothing at all to the context window?</p>
+  <ol class="options">
+    <li>A rule without <code>paths:</code></li>
+    <li>A skill with default settings</li>
+    <li>An output style</li>
+    <li>A permission deny rule on a path</li>
+  </ol>
+  <div class="explain">Permission rules are read by the harness only. Unscoped rules load in full, a default skill's description is always in context, and an output style changes the system prompt.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">Claude needs to read GitHub issues and PRs. Everyone on the team has <code>gh</code> installed and logged in. Lightest option?</p>
+  <ol class="options">
+    <li>Build a GitHub MCP server</li>
+    <li>Let Claude use <code>gh</code> through Bash</li>
+    <li>A subagent with WebFetch</li>
+    <li>Paste issues into CLAUDE.md</li>
+  </ol>
+  <div class="explain">A solid, authenticated CLI already exists, and Claude knows <code>gh</code>. Allow <code>Bash(gh issue view *)</code> and similar. Add a skill only if your team's usage needs explaining.</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">Your security checklist review should run in isolation, so its verbose output doesn't land in your conversation. Which fits?</p>
+  <ol class="options">
+    <li>The checklist in CLAUDE.md</li>
+    <li>A skill with default settings</li>
+    <li>A subagent with the checklist</li>
+    <li>A PostToolUse hook</li>
+  </ol>
+  <div class="explain">A default skill runs inline, so its output lands in your context. A subagent (or a skill with <code>context: fork</code>) does the work in its own window and returns a summary.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">Testing conventions apply to every <code>*.test.ts</code> file, spread across 40 folders. Best fit?</p>
+  <ol class="options">
+    <li>A rule with <code>paths: **/*.test.ts</code></li>
+    <li>A CLAUDE.md in each of the 40 folders</li>
+    <li>A skill named <code>testing</code></li>
+    <li>A PreToolUse hook</li>
+  </ol>
+  <div class="explain">One path-scoped rule matches the files wherever they are, and loads only when Claude touches one. Nested CLAUDE.md files are per folder. A skill would work too, but then loading depends on Claude deciding to use it.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">Of these, which one can Claude <em>not</em> decide to ignore?</p>
+  <ol class="options">
+    <li>A line in the managed CLAUDE.md</li>
+    <li>A <code>PreToolUse</code> hook that exits 2</li>
+    <li>A skill's instructions</li>
+    <li>An output style</li>
+  </ol>
+  <div class="explain">Managed CLAUDE.md can't be excluded, but it's still text the model reads. Only harness-run mechanisms (hooks, permission rules, sandbox) are guarantees.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">Six repos need the same skills, two subagents and a formatting hook. You copy <code>.claude/</code> into each. What's the better way?</p>
+  <ol class="options">
+    <li>Put everything in <code>~/.claude/</code></li>
+    <li>A shared CLAUDE.md via <code>@import</code></li>
+    <li>A git submodule for <code>.claude/</code></li>
+    <li>A plugin from a team marketplace</li>
+  </ol>
+  <div class="explain">Plugins bundle skills, subagents, hooks and MCP servers, are versioned, and can be enabled per repo from settings (lesson 17). <code>~/.claude/</code> works only for you, not your teammates.</div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> the decision path in order, and the four jobs layers do in a real setup.</p>
+  <div class="answer">
+    <strong>Path:</strong> never → rule or hook (+ sandbox); always at a point → hook; access → MCP (or a CLI); procedure or occasional knowledge → skill; noisy, fresh or parallel → subagent; some files → path rule; most sessions → CLAUDE.md; how Claude works → output style; several repos → plugin.<br>
+    <strong>Layers:</strong> explain (CLAUDE.md, rules, skills), forbid (permissions, sandbox), check (hooks), automate (hooks, skills, subagents).
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: audit your own setup (≈ 10 min)</h3>
+  <ol>
+    <li>In a repo you use often, run <code>/context</code> and note what loads at start: CLAUDE.md, rules, skill descriptions, MCP tool names.</li>
+    <li>Open your project and user CLAUDE.md. Mark each line: <strong>N</strong> (needs a guarantee → rule or hook), <strong>S</strong> (only some tasks → skill), <strong>P</strong> (only some files → path rule), <strong>K</strong> (keep).</li>
+    <li>Move one <strong>N</strong> line to a deny rule or hook and one <strong>S</strong> block to a skill. Run <code>/context</code> again and compare.</li>
+    <li>Or ask your Claude Code session to do the marking: <em>"Classify every line of my CLAUDE.md files using the N/S/P/K scheme and explain each choice."</em> Then check its answers against the decision path.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/features-overview"><strong>Extend Claude Code</strong></a> (official docs): the official comparison of every extension point and when each loads. ≈ 15 min. Then the course's <a href="../reference/feature-map.html">feature map</a>.
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Here's a problem my team keeps hitting: … Which Claude Code feature, or combination, should we use, and why not the others?"</em>
+</div>
+
+<div class="pager">
+  <a href="0010-hooks.html">← 10 · Hooks</a>
+  <span style="color:var(--ink-soft)">Next: 12 · Sessions, checkpoints &amp; /rewind →</span>
+</div>
+
+</main>
+</body>
+</html>

@@ -47,6 +47,9 @@
   <dt>Worktree</dt>
   <dd>An extra git working directory with its own branch, sharing the repo's history. <code>claude -w name</code> creates one in <code>.claude/worktrees/</code>; it starts from the remote default branch and lacks gitignored files (use <code>.worktreeinclude</code> for secrets).</dd>
 
+  <dt>Headless mode</dt>
+  <dd><code>claude -p "prompt"</code>: one non-interactive run that prints the result and exits. <code>--output-format json</code> gives <code>is_error</code>, <code>permission_denials</code> and <code>session_id</code>; a refused tool call still exits 0. <code>--bare</code> skips hooks, CLAUDE.md and auto-discovery and needs an API key.</dd>
+
   <dt>Checkpoint</dt>
   <dd>A snapshot of the files Claude's edit tools change, taken for each prompt that starts a turn. <code>/rewind</code> restores code, conversation or both. Doesn't cover Bash-only changes, subagent edits or anything outside your files.</dd>
 

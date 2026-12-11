@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14 · Headless Mode — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 14 · Part V — Workflows</p>
+<h1>Headless mode</h1>
+<p class="subtitle">Claude Code without the chat window: <code>claude -p</code> runs one task, prints the result and exits. This lesson covers output formats, how to tell whether a run actually worked, permissions when nobody can answer a prompt, <code>--bare</code> and trust, and a script template you can copy.</p>
+<div class="meta"><span>≈ 15 minutes</span><span>6 scenarios + 8 questions</span><span>optional 10-minute terminal task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can call Claude from a shell script, a git hook or a cron job, parse its output, detect every kind of failure (including the ones that exit 0), and decide what it's allowed to touch.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>What <code>-p</code> is</h2>
+
+<p><code>claude -p "prompt"</code> (long form <code>--print</code>) runs the same agent loop as an interactive session: Claude reads files, calls tools and iterates until it's done. Then it prints the final answer to stdout and exits. No chat UI, no follow-up prompt, and nobody to answer a permission prompt. The docs now call this "running Claude Code programmatically" and treat it as the command-line face of the Agent SDK (lesson 16)
+<span class="sidenote"><a href="https://code.claude.com/docs/en/headless">Run Claude Code programmatically</a>.</span>.</p>
+
+<pre><span class="file">terminal</span>claude -p "What does the auth module do?"
+cat build-error.txt | claude -p "Explain the root cause in two sentences" &gt; why.txt
+git log --oneline -20 | claude -p "Summarize these commits for a release note"
+claude -p "/review-migration db/migrations/0042.sql"     <span class="c"># user-invoked skills work: start the prompt with /name</span></pre>
+
+<ul>
+  <li><strong>stdin</strong> is combined with the prompt. It's capped at <strong>10 MB</strong>; above that the run fails with a non-zero exit.</li>
+  <li><strong>Skills and custom commands</strong> work as <code>/name</code> at the start of the prompt. Terminal-only commands such as <code>/login</code> don't, and neither do skills that come from MCP servers.</li>
+  <li>Some flags are rejected with <code>-p</code>: <code>--bg</code>, for example. <code>-p --worktree</code> works but never cleans up (lesson 13).</li>
+</ul>
+
+<p><strong>Context:</strong> without <code>--bare</code>, a <code>-p</code> run loads what an interactive session loads (lesson 02): CLAUDE.md files, rules, skill descriptions, MCP tools, hooks, auto memory, and your user settings. That's convenient on your laptop, but it costs startup time and tokens on every call, and the result depends on whatever is on the machine. Section 5 shows how to switch that off.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>Output formats</h2>
+
+<table>
+  <tr><th style="width:26%"><code>--output-format</code></th><th>You get</th><th style="width:30%">Use it for</th></tr>
+  <tr><td><code>text</code> (default)</td><td>The final answer only</td><td>Humans, pipes into files</td></tr>
+  <tr><td><code>json</code></td><td>One JSON object at the end: the answer plus status, cost and session ID</td><td>Scripts and CI. The default choice.</td></tr>
+  <tr><td><code>stream-json</code></td><td>One JSON event per line as the run progresses. <strong>Requires <code>--verbose</code></strong>, or it fails at once.</td><td>Live progress, UIs, long runs</td></tr>
+</table>
+
+<p>A trimmed real <code>json</code> result (v2.1.345):</p>
+<pre><span class="file">claude -p --output-format json "Reply with just: ok"</span>{
+  "type": "result",
+  "subtype": "success",             <span class="c"># or error_max_turns, …</span>
+  "is_error": false,
+  "result": "ok",                   <span class="c"># the final answer text (null on some errors)</span>
+  "num_turns": 1,
+  "session_id": "6ae97539-…",       <span class="c"># for --resume later</span>
+  "total_cost_usd": 0.0808,
+  "permission_denials": [],         <span class="c"># every tool call that was refused. Check it!</span>
+  "terminal_reason": "completed",
+  "usage": { … }, "modelUsage": { … }
+}</pre>
+
+<h3>Structured output: <code>--json-schema</code></h3>
+<p>When the next step of your script needs data, not prose, pass a JSON Schema. The validated object appears in <code>structured_output</code>:</p>
+<pre><span class="file">terminal</span>claude -p "List the Terraform resources this plan would destroy" --output-format json \
+  --json-schema '{"type":"object","properties":{"destroy":{"type":"array","items":{"type":"string"}}},"required":["destroy"]}' \
+  &lt; plan.txt | jq -e '.structured_output.destroy'</pre>
+<p>If the run ends without valid output (for example, Claude declines), <code>structured_output</code> is simply <strong>absent</strong>. <code>jq -e</code> exits non-zero on <code>null</code>, so the script notices. <code>"format"</code> keywords such as <code>"format": "email"</code> are annotations and aren't enforced.</p>
+
+<h3>Streaming</h3>
+<pre><span class="file">terminal</span>claude -p "Write a migration plan" --output-format stream-json --verbose --include-partial-messages \
+  | jq -rj 'select(.type == "stream_event" and .event.delta.type? == "text_delta") | .event.delta.text'</pre>
+<p>The first event is usually <code>system/init</code> (model, tools, MCP servers and their status). <code>system/api_retry</code> events report rate-limit retries. Messages from subagents carry a non-null <code>parent_tool_use_id</code>. Find the final <code>result</code> event by its <code>type</code>, not by assuming it's the last line: a task notification can follow it.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>Did it actually work?</h2>
+
+<p>This is where most headless scripts go wrong. The exit code covers some failures but not all of them:</p>
+
+<table>
+  <tr><th style="width:36%">What happened</th><th style="width:14%">Exit</th><th>What the JSON says</th></tr>
+  <tr><td>Finished normally</td><td>0</td><td><code>subtype: "success"</code>, <code>is_error: false</code></td></tr>
+  <tr><td><strong>A tool call was refused</strong> (no permission)</td><td><strong>0</strong></td><td><code>subtype: "success"</code>, <code>is_error: false</code>. The refused call is listed in <code>permission_denials</code>, and <code>result</code> politely explains it couldn't finish.</td></tr>
+  <tr><td>Hit <code>--max-turns</code></td><td>1</td><td><code>subtype: "error_max_turns"</code>, <code>is_error: true</code>, <code>result: null</code></td></tr>
+  <tr><td>Auto mode couldn't check an action (v2.1.337+)</td><td>1</td><td><code>is_error: true</code></td></tr>
+  <tr><td>Bad flag, e.g. <code>stream-json</code> without <code>--verbose</code></td><td>non-zero</td><td>Nothing on stdout; the error goes to stderr</td></tr>
+  <tr><td>Failure during the run, e.g. missing auth</td><td>non-zero</td><td>The error is printed <em>as the result</em> on stdout</td></tr>
+  <tr><td>Killed with SIGTERM (e.g. a CI timeout)</td><td>143</td><td>No result; the turn is left unfinished</td></tr>
+</table>
+
+<div class="callout warn">
+<strong>A refused write still exits 0.</strong> We tested it: a Manual-mode run asked to create a file returned exit 0, <code>"subtype": "success"</code>, and a result saying the file wasn't created. To a script that checks only <code>$?</code>, the run looks fine. Check <code>is_error</code> <em>and</em> <code>permission_denials</code>, and ideally verify the outcome itself (did the file change, did the tests pass).
+</div>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>Permissions with nobody watching</h2>
+
+<p>A <code>-p</code> run can't show a prompt. What happens to a call that would need one depends on the <strong>permission mode</strong> (lesson 09), which is picked in this order:</p>
+<ol>
+  <li><code>--permission-mode</code> on the command line</li>
+  <li><code>permissions.defaultMode</code> from settings, <strong>including your user settings</strong></li>
+  <li>Built-in default: <strong>Manual</strong> for <code>-p</code> (v2.1.302+). Interactive sessions default to auto.</li>
+</ol>
+
+<div class="callout warn">
+<strong>Your laptop and CI behave differently.</strong> If your <code>~/.claude/settings.json</code> sets <code>"defaultMode": "auto"</code>, your local <code>-p</code> runs use auto mode, and the same script on a CI runner with no user settings runs in Manual and gets refusals. Always pass <code>--permission-mode</code> in scripts.
+</div>
+
+<table>
+  <tr><th style="width:30%">Mode in <code>-p</code></th><th>A call that would prompt…</th></tr>
+  <tr><td>Manual (default)</td><td>…is denied, unless a <code>PermissionRequest</code> hook or <code>--permission-prompt-tool</code> approves it</td></tr>
+  <tr><td><code>dontAsk</code></td><td>…is denied. Reads in the working directory, read-only commands and allow-listed calls still run. Best fit for locked-down CI.</td></tr>
+  <tr><td><code>acceptEdits</code></td><td>…file edits and <code>mkdir</code>/<code>touch</code>/<code>cp</code> run. Other commands, <strong>including <code>mv</code></strong> since v2.1.340, need an allow rule such as <code>Bash(mv *)</code>.</td></tr>
+  <tr><td><code>auto</code></td><td>…goes to auto mode's safety check. A bare <code>Bash</code> allow entry is ignored in this mode.</td></tr>
+</table>
+
+<p>Add <code>--permission-prompts none</code> to any mode: prompts are denied, Claude is told nobody can approve so it doesn't keep retrying, and <code>AskUserQuestion</code> is removed. The persistent setting is <code>permissions.denyInsteadOfPrompting</code>.</p>
+
+<h3>Allow and restrict</h3>
+<pre><span class="file">terminal</span>claude -p "Look at my staged changes and create an appropriate commit" \
+  --permission-mode dontAsk \
+  --allowedTools "Bash(git diff *),Bash(git log *),Bash(git status *),Bash(git commit *)"</pre>
+<ul>
+  <li><code>--allowedTools</code> takes permission rules (lesson 09), comma-separated in one value. <strong>The space before <code>*</code> matters:</strong> <code>Bash(git diff*)</code> also matches <code>git diff-index</code>.</li>
+  <li><code>--disallowedTools</code> adds deny rules. A bare tool name removes the tool.</li>
+  <li><code>--tools "Read,Grep,Glob"</code> sets which built-in tools <em>exist</em> at all (<code>""</code> means none). It's a stronger limit than permissions: Claude can't even try a tool that isn't there.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span><code>--bare</code>, trust and reproducible runs</h2>
+
+<p>Lesson 09 covered the trust dialog: interactive Claude asks before it trusts a new folder. <strong><code>-p</code> never asks.</strong> Straight from the docs: without <code>--bare</code>, <code>claude -p</code> "runs the hooks in a project's <code>.claude/settings.json</code> and connects the MCP servers in its <code>.mcp.json</code>, even in a folder you've never trusted." A cloned repo's hook is a shell command, so running <code>claude -p</code> on an untrusted checkout means running its code.</p>
+
+<p><code>--bare</code> is the docs' recommended mode for scripts and SDK calls that don't need hooks, and "will become the default for <code>-p</code> in a future release":</p>
+<table>
+  <tr><th style="width:40%">Skipped</th><th>Still applies</th></tr>
+  <tr><td>Hooks (even ones passed with <code>--settings</code>), CLAUDE.md auto-discovery, auto memory, auto-discovered skills, subagents and MCP servers, plugins, LSP</td><td>Settings files and their permission rules; skills you call by <code>/name</code>; whatever you pass explicitly: <code>--append-system-prompt[-file]</code>, <code>--settings</code>, <code>--mcp-config</code>, <code>--agents</code>, <code>--plugin-dir</code>, <code>--add-dir</code></td></tr>
+</table>
+<ul>
+  <li><strong>Auth:</strong> bare mode never reads OAuth logins or the keychain. You need <code>ANTHROPIC_API_KEY</code>, an <code>apiKeyHelper</code> passed with <code>--settings</code>, or Bedrock/Vertex/Foundry credentials. A Pro/Max subscription login alone won't work.</li>
+  <li><strong>Tools:</strong> Bash, file read and file edit only. No background commands or subagents, no system reminders.</li>
+  <li><strong>Why it helps CI:</strong> the run is the same on every machine, because it only uses what you pass explicitly. It also starts faster.</li>
+</ul>
+
+<p><strong>Also new (in <code>claude --help</code>, v2.1.345):</strong> <code>--restricted</code> removes Bash and other code-running tools and WebFetch (unless <code>--tools</code> names them), ignores user, project and local settings files, confines file tools to the working directories and refuses <code>bypassPermissions</code>. It's the flag for "read this untrusted repo and tell me about it".</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">6</span>Multi-step runs, limits and prompts</h2>
+
+<pre><span class="file">terminal</span>sid=$(claude -p "Review src/ for N+1 queries" --output-format json | jq -r '.session_id')
+claude -p "Now write fixes for the top three" --resume "$sid"
+claude -p "Summarize what you changed" --continue      <span class="c"># most recent session in this directory</span></pre>
+<ul>
+  <li>Prefer <code>--resume "$sid"</code> in scripts. <code>--continue</code> picks the most recent session in the directory, which is a race if runs happen in parallel. After a resume, <code>total_cost_usd</code> is the whole conversation's total, not just this run.</li>
+  <li><code>--max-turns N</code> stops a runaway loop (no default limit). It works but isn't listed in <code>claude --help</code>. <code>--max-budget-usd X</code> caps estimated spend, subagents included.</li>
+  <li><code>--no-session-persistence</code> doesn't save the transcript (nothing to resume, nothing left on disk).</li>
+  <li><code>--append-system-prompt "You are a security reviewer…"</code> keeps Claude Code's system prompt and adds to it. <code>--system-prompt</code> <em>replaces</em> it, dropping tool guidance and the git status snapshot. Prefer append.</li>
+  <li><strong>Background work:</strong> before exiting, <code>-p</code> waits for background subagents, commands and Monitor watches, up to 10 idle minutes by default (<code>CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS</code>). After 5 seconds it prints "Waiting for background work to finish" on stderr.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">7</span>A script template</h2>
+
+<p>Before writing an unattended run, the docs suggest answering five questions: <em>What does done look like? Can it check its own work? What may it touch? What stops it? Where does the result go, and who signs off?</em> Each line below answers one of them:</p>
+
+<pre><span class="file">scripts/review-diff.sh</span>#!/usr/bin/env bash
+set -euo pipefail
+
+out=$(git diff origin/main...HEAD | claude -p --bare \
+  --permission-mode dontAsk --permission-prompts none \
+  --tools "Read" \
+  --max-turns 15 --max-budget-usd 1 \
+  --append-system-prompt "You review diffs for bugs and security issues. Be terse." \
+  --output-format json \
+  --json-schema '{"type":"object","properties":{"blocking":{"type":"array","items":{"type":"string"}}},"required":["blocking"]}' \
+  "Review this diff. List only issues that should block the merge.")   <span class="c"># non-zero exit → set -e stops here</span>
+
+jq -e '.is_error == false and (.permission_denials | length == 0)' &lt;&lt;&lt;"$out" &gt;/dev/null \
+  || { echo "Claude run failed or was blocked" &gt;&amp;2; jq . &lt;&lt;&lt;"$out" &gt;&amp;2; exit 1; }
+
+jq -r '.structured_output.blocking[]' &lt;&lt;&lt;"$out"                  <span class="c"># fails if structured_output is missing</span>
+echo "cost: $(jq -r '.total_cost_usd' &lt;&lt;&lt;"$out") USD" &gt;&amp;2</pre>
+
+<p>For a fan-out (one run per file), the docs' advice: <strong>try it on three files first</strong>, see what goes wrong, fix the prompt, then run the rest. Lesson 15 puts the same ideas into GitHub Actions and GitLab CI.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">8</span>Practice</h2>
+
+<div class="classify" data-options="text|json|json + --json-schema|stream-json --verbose">
+  <p class="prompt">Which output format fits each job?</p>
+  <ul>
+    <li data-answer="text">Pipe a failing build log in and read the explanation in your terminal.<span class="why">A human reads the answer directly; no parsing needed.</span></li>
+    <li data-answer="json">A CI step that must fail when the run errors, and log the cost.<span class="why"><code>json</code> gives you <code>is_error</code>, <code>permission_denials</code> and <code>total_cost_usd</code> next to the answer.</span></li>
+    <li data-answer="json + --json-schema">Get the list of tables a SQL migration touches, as an array for the next pipeline step.<span class="why">The next step needs data in a fixed shape: read <code>structured_output</code>.</span></li>
+    <li data-answer="stream-json --verbose">An internal dashboard should show Claude's progress live during a 20-minute run.<span class="why">Events arrive as they happen; with <code>--include-partial-messages</code> you even get the text token by token.</span></li>
+    <li data-answer="text">An npm script that prints <code>file:line</code> typo reports for a human to read.<span class="why">The prompt already dictates a plain-text format, and a person reads it.</span></li>
+    <li data-answer="json">A Python notebook pipeline that must resume the same conversation later.<span class="why">You need <code>session_id</code> from the JSON result for <code>--resume</code>.</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">A script runs <code>claude -p "Bump the version in package.json"</code> with no other flags. It exits 0, but the file is unchanged. Most likely cause?</p>
+  <ol class="options">
+    <li>The prompt was too vague</li>
+    <li>The edit needed permission, and in Manual mode it was denied</li>
+    <li><code>-p</code> mode can't edit files</li>
+    <li>stdin was empty</li>
+  </ol>
+  <div class="explain">With no mode set anywhere, <code>-p</code> runs in Manual mode and denies anything that would prompt. A denial doesn't make the run fail: it's still <code>"success"</code> with exit 0. The refused call is in <code>permission_denials</code>. Pass a mode (e.g. <code>acceptEdits</code>) and check that field.</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">The same script edits files fine on your laptop but gets refusals on the CI runner. What explains the difference?</p>
+  <ol class="options">
+    <li>CI runners are always sandboxed</li>
+    <li>The CI runner uses an older model</li>
+    <li>Your user settings set <code>defaultMode</code>, and CI has no user settings</li>
+    <li><code>-p</code> behaves differently when stdout isn't a terminal</li>
+  </ol>
+  <div class="explain">Mode precedence: <code>--permission-mode</code> → <code>permissions.defaultMode</code> in settings (your <code>~/.claude/settings.json</code> counts) → Manual. Set the mode explicitly in the script so it doesn't depend on the machine.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">You want to run <code>claude -p "summarize this repo"</code> on a repository you just cloned from a stranger. The main risk?</p>
+  <ol class="options">
+    <li>Its project hooks and <code>.mcp.json</code> servers run with no trust dialog</li>
+    <li>Its CLAUDE.md might be very long</li>
+    <li>It will be added to your trusted folders permanently</li>
+    <li>None; <code>-p</code> is read-only</li>
+  </ol>
+  <div class="explain"><code>-p</code> never shows the trust dialog. Without <code>--bare</code> it runs project hooks (shell commands) and connects project MCP servers. Use <code>--bare</code>, or <code>--restricted</code>, which also ignores project settings and removes code-running tools.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q"><code>claude --bare -p "…"</code> fails with an authentication error, though <code>claude -p "…"</code> works. You're logged in with a Max subscription. Why?</p>
+  <ol class="options">
+    <li>Bare mode needs <code>--verbose</code></li>
+    <li>Bare mode only works in CI</li>
+    <li>Max plans don't support headless mode</li>
+    <li>Bare mode never reads OAuth logins or the keychain</li>
+  </ol>
+  <div class="explain">In bare mode, Anthropic auth is strictly <code>ANTHROPIC_API_KEY</code> or an <code>apiKeyHelper</code> passed with <code>--settings</code> (Bedrock, Vertex and Foundry use their own credentials). Your subscription login is stored as OAuth, which bare mode ignores.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q"><code>claude -p "…" --output-format stream-json</code> fails immediately. Fix?</p>
+  <ol class="options">
+    <li>Add <code>--include-partial-messages</code></li>
+    <li>Add <code>--verbose</code></li>
+    <li>Pipe stdin into it</li>
+    <li>Use <code>--input-format stream-json</code> too</li>
+  </ol>
+  <div class="explain">"When using --print, --output-format=stream-json requires --verbose." <code>--include-partial-messages</code> is optional and adds token-level events on top.</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">You allow <code>--allowedTools "Bash(terraform plan*)"</code>. Which command is also allowed, unintentionally?</p>
+  <ol class="options">
+    <li><code>terraform apply</code></li>
+    <li><code>terraform plan &amp;&amp; terraform apply</code></li>
+    <li><code>terraform planX</code>, or any command that starts with <code>terraform plan</code> followed by other text</li>
+    <li>Nothing else</li>
+  </ol>
+  <div class="explain">Without a space before <code>*</code>, the rule matches any command starting with <code>terraform plan</code>, followed by anything. Write <code>Bash(terraform plan *)</code>. Compound commands like B are split and checked part by part, so <code>apply</code> still needs its own rule.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">A run stops with exit 1, <code>"subtype": "error_max_turns"</code> and <code>"result": null</code>. What happened, and what's a good next step?</p>
+  <ol class="options">
+    <li>It hit <code>--max-turns</code>; narrow the task or raise the limit, and check the transcript</li>
+    <li>The API was rate-limited; just retry</li>
+    <li>It ran out of context window</li>
+    <li>A permission was denied</li>
+  </ol>
+  <div class="explain">The turn limit is a deliberate stop for runaway loops. <code>result</code> is null because there was no final answer. Resume the session with <code>--resume</code> to see where it was, then make the task smaller or give it more turns.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">Four parallel CI jobs each run a first <code>claude -p</code> call, then a follow-up with <code>--continue</code>. Follow-ups sometimes answer about the wrong code. Why?</p>
+  <ol class="options">
+    <li><code>--continue</code> doesn't work in <code>-p</code> mode</li>
+    <li>The jobs share a context window</li>
+    <li>Sessions expire after one minute</li>
+    <li><code>--continue</code> takes the most recent session in the directory, which may be another job's</li>
+  </ol>
+  <div class="explain">Capture <code>session_id</code> from the JSON output and use <code>--resume "$sid"</code>. Then each follow-up continues its own conversation.</div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> the three output formats and the one flag stream-json needs; three ways a run can "fail" and how each shows up; the order that picks the permission mode; what <code>--bare</code> skips and what auth it needs; how to continue a specific run.</p>
+  <div class="answer">
+    <strong>Formats:</strong> <code>text</code>, <code>json</code> (+ <code>--json-schema</code> → <code>structured_output</code>), <code>stream-json</code> (needs <code>--verbose</code>).<br>
+    <strong>Failures:</strong> denied tool → exit 0, <code>permission_denials</code>; max turns → exit 1, <code>error_max_turns</code>; bad flag → stderr; SIGTERM → 143.<br>
+    <strong>Mode:</strong> <code>--permission-mode</code> → <code>defaultMode</code> in settings (user settings too) → Manual.<br>
+    <strong>Bare:</strong> skips hooks, CLAUDE.md, memory, auto-discovered skills/agents/MCP/plugins; needs <code>ANTHROPIC_API_KEY</code> or <code>apiKeyHelper</code>, no OAuth.<br>
+    <strong>Continue:</strong> <code>--resume "$session_id"</code> from the JSON; <code>--continue</code> = most recent in the directory.
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: break and fix a headless run (≈ 10 min)</h3>
+  <p>You need <code>jq</code>. Each run costs a few cents.</p>
+  <ol>
+    <li>Set up: <pre>mkdir hl-demo &amp;&amp; cd hl-demo &amp;&amp; git init -q
+printf 'def add(a, b):\n    return a - b\n' &gt; calc.py</pre></li>
+    <li>Ask for a fix in Manual mode and check what came back: <pre>claude -p --permission-mode manual --output-format json "Fix the bug in calc.py" &gt; out.json; echo "exit=$?"
+jq '{subtype, is_error, permission_denials, result}' out.json
+cat calc.py</pre>
+      Expect exit 0, <code>"success"</code>, a denied Edit in <code>permission_denials</code>, and an unchanged file.</li>
+    <li>Allow edits and run again: <code>claude -p --permission-mode acceptEdits "Fix the bug in calc.py"</code>, then <code>cat calc.py</code>.</li>
+    <li>Get structured data: <pre>claude -p "List every function in calc.py" --output-format json \
+  --json-schema '{"type":"object","properties":{"functions":{"type":"array","items":{"type":"string"}}},"required":["functions"]}' \
+  | jq -e '.structured_output.functions'</pre></li>
+    <li>Force a turn limit: <pre>claude -p --permission-mode acceptEdits --max-turns 1 --output-format json "Read calc.py, then write tests for it" &gt; t.json; echo "exit=$?"
+jq '{subtype, is_error, result}' t.json</pre> Expect exit 1, <code>error_max_turns</code> and a null result.</li>
+    <li>If you have an <code>ANTHROPIC_API_KEY</code>, compare the startup cost: run <code>claude --bare -p --output-format json "Reply ok" | jq .total_cost_usd</code> and the same without <code>--bare</code>. The difference is the context your setup loads on every call (lesson 02).</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/headless"><strong>Run Claude Code programmatically</strong></a> (official docs), then the <a href="https://code.claude.com/docs/en/cli-reference">CLI reference</a> for every flag. ≈ 20 min.
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Turn this shell loop into a safe headless script: explicit permission mode, a turn and budget limit, JSON output, and a failure check on is_error and permission_denials"</em>.
+</div>
+
+<div class="pager">
+  <a href="0013-worktrees-parallel-sessions.html">← 13 · Worktrees &amp; parallel sessions</a>
+  <span style="color:var(--ink-soft)">Next: 15 · Claude in CI →</span>
+</div>
+
+</main>
+</body>
+</html>

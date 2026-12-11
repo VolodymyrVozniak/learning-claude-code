@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>13 · Worktrees &amp; Parallel Sessions — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 13 · Part V — Workflows</p>
+<h1>Worktrees &amp; parallel sessions</h1>
+<p class="subtitle">Several Claude sessions, one repository, no collisions. This lesson covers <code>claude -w</code>, what a new worktree does and doesn't contain, which branch it starts from, how isolation is enforced, worktree subagents, and cleaning up.</p>
+<div class="meta"><span>≈ 15 minutes</span><span>6 scenarios + 8 questions</span><span>optional 15-minute terminal task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can run two or more Claude sessions on the same repo in parallel, get each worktree ready to build (secrets, dependencies), predict which branch it starts from, and clean up afterwards.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>Why one checkout isn't enough</h2>
+
+<p>Two Claude sessions in the same directory share one set of files. Session A's half-finished edit breaks session B's test run; B runs <code>git checkout</code> and A's files change under it. Forking a session (lesson 12) gives you two conversations, but still one set of files.</p>
+
+<p>A <strong>git worktree</strong> is an extra working directory for the same repository: its own files and its own branch, sharing the one <code>.git</code> history. It's cheap (no second clone) and git refuses to check the same branch out in two worktrees, so they can't step on each other
+<span class="sidenote"><a href="https://code.claude.com/docs/en/worktrees">Run parallel sessions with worktrees</a>.</span>.</p>
+
+<p><strong>Context:</strong> each session in its own worktree has its own context window, so parallel work doesn't crowd one conversation. Startup loading (lesson 02) happens per session, from the worktree's own files: its checked-out <code>CLAUDE.md</code> and <code>.claude/rules/</code>.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span><code>claude -w</code></h2>
+
+<pre><span class="file">terminal</span>claude -w auth-refactor     <span class="c"># .claude/worktrees/auth-refactor/ on new branch worktree-auth-refactor</span>
+claude -w                   <span class="c"># generated name, e.g. bright-running-fox</span>
+claude -w "#1234"           <span class="c"># from PR 1234 (a GitHub PR or GitLab MR URL works too) → .claude/worktrees/pr-1234</span></pre>
+
+<p>Open a second terminal and run <code>claude -w</code> with another name: that's a second, isolated session. Running an existing name again reopens that worktree.</p>
+<ul>
+  <li>Add <code>.claude/worktrees/</code> to <code>.gitignore</code>, as the docs suggest.</li>
+  <li>Interactive <code>-w</code> needs the folder to be trusted (run <code>claude</code> there once). The repo needs at least one commit.</li>
+  <li>You can also ask mid-session: <em>"work on this in a worktree"</em>. Claude uses its <code>EnterWorktree</code> tool, and <code>ExitWorktree</code> to come back.</li>
+</ul>
+
+<h3>Which branch does it start from?</h3>
+<div class="callout warn">
+<strong>Not your current branch, by default.</strong> The <code>worktree.baseRef</code> setting is <code>"fresh"</code> by default: the new branch starts from the <strong>remote default branch</strong> (e.g. <code>origin/main</code>), fetched if it's more than 24 hours stale. Set <code>"head"</code> to start from your local <code>HEAD</code> instead. Either way only <em>committed</em> work is there: uncommitted changes in your main checkout don't come along. For any other branch, create the worktree yourself with <code>git worktree add</code>.
+</div>
+
+<pre><span class="file">.claude/settings.json</span>{ "worktree": { "baseRef": "head" } }</pre>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>What's in a new worktree, and what isn't</h2>
+
+<p>A worktree is a fresh checkout of tracked files. Everything <strong>gitignored</strong> is missing, which is exactly what you need to run anything:</p>
+
+<table>
+  <tr><th style="width:40%">Missing</th><th>Fix</th></tr>
+  <tr><td>Secrets and local config: <code>.env</code>, <code>.env.local</code>, <code>terraform.tfvars</code>, <code>config/secrets.json</code></td><td><strong><code>.worktreeinclude</code></strong>: list them, they're copied in</td></tr>
+  <tr><td>Dependencies and build output: <code>node_modules/</code>, <code>.venv/</code>, <code>.terraform/</code>, <code>dist/</code></td><td>Install in the worktree: run your setup command, or ask Claude to (put the command in CLAUDE.md)</td></tr>
+</table>
+
+<pre><span class="file">.worktreeinclude</span><span class="c"># gitignore syntax, at the repo root. Only files that are BOTH listed here AND gitignored get copied.</span>
+.env
+.env.local
+config/secrets.json
+infra/*.tfvars</pre>
+
+<p>Files are <strong>copied</strong> when the worktree is created. Change <code>.env</code> in the main checkout later and existing worktrees keep the old copy.</p>
+
+<p><strong>Shared with the main checkout:</strong> the <code>.git</code> directory (commits made in a worktree are visible everywhere), project-scope plugins, and "don't ask again" approvals, which are saved to the main checkout's <code>.claude/settings.local.json</code>. Untracked <code>.claude/skills</code>, <code>agents</code> and <code>commands</code> are read from the main checkout if the worktree has none.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>How isolation is enforced</h2>
+
+<p>In a session started with <code>-w</code> (or moved with <code>EnterWorktree</code>), Claude Code blocks attempts to reach back into the main checkout:</p>
+<ul>
+  <li>Edit, Write and NotebookEdit on files in the main checkout</li>
+  <li>Bash commands whose working directory is the main checkout, or can't be verified as outside it</li>
+  <li>Git redirects: <code>git -C</code>, <code>--git-dir</code>, <code>GIT_DIR</code>/<code>GIT_WORK_TREE</code>, or <code>cd</code> into the main checkout before a git command</li>
+</ul>
+<p><strong>Not blocked:</strong> <code>cp</code> and shell redirects (<code>echo … &gt; ../../../file</code>) into the main checkout. As with lesson 09's Bash rules, this keeps Claude on track; it isn't a security boundary. Use the sandbox's write rules for that.</p>
+
+<p><strong>Hooks in a worktree:</strong> <code>$CLAUDE_PROJECT_DIR</code> stays at the directory the session started from, but the <code>cwd</code> field in the hook's input follows the worktree. A hook that formats files under <code>$CLAUDE_PROJECT_DIR</code> would touch the wrong checkout. Use the file path from the input, or <code>cwd</code>.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span>Worktree subagents</h2>
+
+<p>A subagent (lesson 07) can get its own temporary worktree. Ask <em>"use worktrees for your agents"</em>, or set it in the definition:</p>
+<pre><span class="file">.claude/agents/refactorer.md</span>---
+name: refactorer
+description: Applies mechanical refactors across many files. Use for renames and API migrations.
+isolation: worktree
+---
+Apply the requested change consistently. Commit when done and report the branch name.</pre>
+<ul>
+  <li>It branches from the default branch (or <code>HEAD</code> with <code>baseRef: "head"</code>), so it doesn't see your uncommitted work either.</li>
+  <li>If it made no changes, its worktree can be removed straight away. If it did, the worktree and branch stay for you to review and merge.</li>
+  <li>Claude Code holds a <code>git worktree lock</code> while the agent runs; leftovers with no work are swept after <code>cleanupPeriodDays</code>.</li>
+  <li>For whole background sessions: <code>claude --bg --worktree</code>.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">6</span>Ending and cleaning up</h2>
+
+<table>
+  <tr><th style="width:42%">When you exit an interactive <code>-w</code> session…</th><th>What happens</th></tr>
+  <tr><td>Unnamed, no changes</td><td>Worktree and branch removed automatically</td></tr>
+  <tr><td>Named, or has changes or commits</td><td>You're asked: keep or remove. If kept, Claude prints the command to come back: <code>claude --worktree &lt;name&gt; --resume &lt;session-id&gt;</code></td></tr>
+  <tr><td>Another session is using it</td><td>Kept</td></tr>
+  <tr><td><code>claude -p --worktree …</code></td><td><strong>No cleanup.</strong> Remove it yourself.</td></tr>
+</table>
+
+<pre><span class="file">terminal</span>git worktree list                          <span class="c"># everything, including Claude's</span>
+git worktree remove .claude/worktrees/auth-refactor     <span class="c"># --force if it has uncommitted changes</span>
+git worktree unlock .claude/worktrees/agent-…           <span class="c"># first, if remove says it's locked</span>
+git branch -D worktree-auth-refactor       <span class="c"># the branch stays after the worktree goes</span></pre>
+
+<div class="callout warn">
+<strong>Merge before you reuse a name.</strong> After a worktree is removed, starting <code>claude -w auth-refactor</code> again overwrites the <code>worktree-auth-refactor</code> branch <em>without checking for unmerged commits</em>.
+</div>
+
+<p><strong>Doing it by hand</strong> works just as well, and lets you pick any branch: <code>git worktree add ../shop-hotfix -b hotfix/login</code>, then <code>cd ../shop-hotfix &amp;&amp; claude</code>. You lose the automatic cleanup and the isolation checks.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">7</span>Practice</h2>
+
+<div class="classify" data-options="Same checkout|claude -w name|claude -w &quot;#PR&quot;|Subagent with isolation: worktree">
+  <p class="prompt">How should each piece of work run?</p>
+  <ul>
+    <li data-answer="claude -w name">You want Claude building the payments feature and the search feature at the same time, in two terminals.<span class="why">Two independent changes → one worktree each, so their files and test runs never collide.</span></li>
+    <li data-answer="claude -w &quot;#PR&quot;">A teammate asks you to check PR 1234 while your own work is half done.<span class="why">A worktree straight from the PR. Your main checkout stays untouched.</span></li>
+    <li data-answer="Subagent with isolation: worktree">Claude should delegate a 200-file rename to an agent while you keep talking with it about something else.<span class="why">Delegated, large, mechanical → a subagent in its own worktree; you review its branch afterwards.</span></li>
+    <li data-answer="Same checkout">A second session should review your <em>uncommitted</em> changes, read-only.<span class="why">A new worktree wouldn't contain uncommitted work. A read-only reviewer can safely run in the same directory (or fork the session).</span></li>
+    <li data-answer="Same checkout">Fix a typo on the branch you're already on.<span class="why">One small change, no parallel work → no worktree needed.</span></li>
+    <li data-answer="claude -w name">Try a risky Terraform module restructure without touching your working copy, and maybe throw it away.<span class="why">An unnamed or named worktree you can remove on exit. (Run <code>terraform init</code> there: <code>.terraform/</code> is gitignored.)</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">You're on <code>feature/x</code> with two local commits. You run <code>claude -w try-y</code>. Your commits aren't in the new worktree. Why?</p>
+  <ol class="options">
+    <li>Worktrees only contain the initial commit</li>
+    <li>You need to push first, then wait 24 hours</li>
+    <li>By default it starts from the remote default branch</li>
+    <li>Local commits are copied only with <code>.worktreeinclude</code></li>
+  </ol>
+  <div class="explain"><code>worktree.baseRef</code> defaults to <code>"fresh"</code>: the remote default branch. Set <code>"head"</code> to start from your local <code>HEAD</code>, or create the worktree by hand from a specific branch: <code>git worktree add ../shop-y feature/x</code>.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">Tests in the worktree fail: <code>DATABASE_URL</code> is undefined. It's set in <code>.env</code>, which is gitignored. Fix?</p>
+  <ol class="options">
+    <li>Add <code>.env</code> to <code>.worktreeinclude</code></li>
+    <li>Commit <code>.env</code></li>
+    <li>Set <code>baseRef</code> to <code>"head"</code></li>
+    <li>Symlink the worktree to the main checkout</li>
+  </ol>
+  <div class="explain">Worktrees contain tracked files only. <code>.worktreeinclude</code> copies listed gitignored files into each new worktree. Never commit secrets; <code>baseRef</code> doesn't affect gitignored files.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">The worktree has your code and <code>.env</code>, but <code>npm test</code> says modules are missing. Why?</p>
+  <ol class="options">
+    <li>npm doesn't support worktrees</li>
+    <li>The worktree is on the wrong branch</li>
+    <li><code>package.json</code> isn't tracked</li>
+    <li><code>node_modules/</code> is gitignored, so it's not there</li>
+  </ol>
+  <div class="explain">Dependencies and build output are gitignored, so a new worktree starts without them. Run the install in the worktree, or ask Claude to; noting the setup command in CLAUDE.md helps.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">In a <code>-w</code> session, which of these can still change a file in the main checkout?</p>
+  <ol class="options">
+    <li>Edit on <code>../../../src/app.ts</code></li>
+    <li><code>cp fix.ts ../../../src/app.ts</code></li>
+    <li><code>git -C ../../.. commit -am wip</code></li>
+    <li>Bash run with the main checkout as its directory</li>
+  </ol>
+  <div class="explain">Edits, Bash in the main checkout and git redirects are blocked. <code>cp</code> and shell redirects aren't. The isolation keeps Claude on track; it's not a security boundary.</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">A nightly script runs <code>claude -p --worktree …</code>. After a month, <code>git worktree list</code> shows 30 worktrees. Why?</p>
+  <ol class="options">
+    <li>Each worktree had uncommitted changes</li>
+    <li><code>cleanupPeriodDays</code> is too high</li>
+    <li><code>-p</code> runs don't clean up worktrees</li>
+    <li>Named worktrees are never removed</li>
+  </ol>
+  <div class="explain">Automatic cleanup on exit applies to interactive sessions. With <code>-p</code>, end your script with <code>git worktree remove</code> (and delete the branch if you don't need it).</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q"><code>git worktree remove</code> refuses to remove a subagent's leftover worktree. What's the likely reason?</p>
+  <ol class="options">
+    <li>It's locked; run <code>git worktree unlock</code> first</li>
+    <li>Only Claude can remove its worktrees</li>
+    <li>You must delete the branch first</li>
+    <li>Worktrees can't be removed from the main checkout</li>
+  </ol>
+  <div class="explain">Claude Code locks subagent and background worktrees while they run. If one is left behind locked, unlock it, then remove it (with <code>--force</code> if it has uncommitted changes).</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">Your PostToolUse formatter hook runs <code>prettier --write "$CLAUDE_PROJECT_DIR/src"</code>. In a <code>-w</code> session, what does it format?</p>
+  <ol class="options">
+    <li>The worktree's <code>src</code></li>
+    <li>Both checkouts</li>
+    <li>Nothing; hooks don't run in worktrees</li>
+    <li>The main checkout's <code>src</code></li>
+  </ol>
+  <div class="explain"><code>$CLAUDE_PROJECT_DIR</code> stays at where the session started, while the input's <code>cwd</code> follows the worktree. Format the edited file from <code>tool_input.file_path</code> instead, as lesson 10's hook does.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">You removed <code>.claude/worktrees/search</code> but never merged its branch. Next week you run <code>claude -w search</code>. Risk?</p>
+  <ol class="options">
+    <li>None; it reopens the old work</li>
+    <li>The old <code>worktree-search</code> branch is overwritten</li>
+    <li>It fails because the branch exists</li>
+    <li>It merges the old branch automatically</li>
+  </ol>
+  <div class="explain">After removal, reusing a name overwrites the <code>worktree-&lt;name&gt;</code> branch without checking for unmerged commits. Merge or rename the branch first, or pick a new name.</div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> where <code>-w</code> puts the worktree and branch; the default base; what's missing in a new worktree and the two fixes; what isolation blocks and doesn't; when cleanup is automatic.</p>
+  <div class="answer">
+    <strong>Location:</strong> <code>.claude/worktrees/&lt;name&gt;/</code>, branch <code>worktree-&lt;name&gt;</code>. <code>-w "#1234"</code> for a PR.<br>
+    <strong>Base:</strong> remote default branch (<code>baseRef: "fresh"</code>); <code>"head"</code> for local HEAD. Uncommitted work never comes along.<br>
+    <strong>Missing:</strong> gitignored files. Secrets → <code>.worktreeinclude</code> (copied); dependencies → install in the worktree.<br>
+    <strong>Isolation:</strong> blocks edits, Bash and git redirects into the main checkout; not <code>cp</code> or shell redirects.<br>
+    <strong>Cleanup:</strong> interactive, unnamed and clean → automatic; named or changed → prompt; <code>-p</code> → never. Locked → <code>git worktree unlock</code>.
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: two sessions in parallel (≈ 15 min)</h3>
+  <p>You'll need two terminals. Everything happens in a scratch repo.</p>
+  <ol>
+    <li>Set up:
+      <pre>mkdir wt-demo &amp;&amp; cd wt-demo &amp;&amp; git init
+printf '.env\n.claude/worktrees/\n' &gt; .gitignore
+echo 'GREETING=hello' &gt; .env
+echo '.env' &gt; .worktreeinclude
+mkdir .claude &amp;&amp; echo '{ "worktree": { "baseRef": "head" } }' &gt; .claude/settings.json
+git add . &amp;&amp; git commit -m init</pre>
+      The repo has no remote, so <code>baseRef: "head"</code> makes worktrees start from your local commit.</li>
+    <li>Run <code>claude</code> once in <code>wt-demo</code> to trust the folder, then exit.</li>
+    <li><strong>Terminal 1:</strong> <code>claude -w add-math</code>. Ask: <em>"Create math_utils.py with add and multiply, and commit it."</em></li>
+    <li><strong>Terminal 2</strong>, at the same time: <code>claude -w add-strings</code>. Ask: <em>"Create string_utils.py with slugify, and commit it. Also print the GREETING value from .env."</em> The <code>.env</code> value is there because of <code>.worktreeinclude</code>.</li>
+    <li>In a third shell, in <code>wt-demo</code>: <code>git worktree list</code> and <code>git branch</code>. You'll see both worktrees and the branches <code>worktree-add-math</code> and <code>worktree-add-strings</code>. <code>ls</code> shows that neither file is in the main checkout.</li>
+    <li>In terminal 1, ask Claude to <em>"edit wt-demo's main checkout README directly"</em>, giving it the absolute path. Watch the isolation check refuse.</li>
+    <li>Exit both sessions. Each one asks whether to keep or remove the worktree, because it's named and has commits. Keep both.</li>
+    <li>Merge and clean up: <code>git merge worktree-add-math worktree-add-strings</code>, then <code>git worktree remove .claude/worktrees/add-math</code>, the same for <code>add-strings</code>, then <code>git branch -d worktree-add-math worktree-add-strings</code>.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/worktrees"><strong>Run parallel sessions with worktrees</strong></a> (official docs). It also covers Git LFS, non-git version control via <code>WorktreeCreate</code> hooks, and the desktop app and VS Code. ≈ 20 min.
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Write a .worktreeinclude and a setup note in CLAUDE.md so that a fresh worktree of this repo can run its tests"</em>.
+</div>
+
+<div class="pager">
+  <a href="0012-sessions-checkpoints-rewind.html">← 12 · Sessions, checkpoints &amp; /rewind</a>
+  <span style="color:var(--ink-soft)">Next: 14 · Headless mode →</span>
+</div>
+
+</main>
+</body>
+</html>

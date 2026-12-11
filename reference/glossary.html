@@ -44,6 +44,9 @@
   <dt>Session</dt>
   <dd>One saved conversation (a JSONL transcript under <code>~/.claude/projects/</code>). Reopen with <code>claude -c</code> or <code>claude -r</code>; copy into a new session with <code>/branch</code> or <code>--fork-session</code>. Launch flags such as <code>--add-dir</code> aren't restored.</dd>
 
+  <dt>Worktree</dt>
+  <dd>An extra git working directory with its own branch, sharing the repo's history. <code>claude -w name</code> creates one in <code>.claude/worktrees/</code>; it starts from the remote default branch and lacks gitignored files (use <code>.worktreeinclude</code> for secrets).</dd>
+
   <dt>Checkpoint</dt>
   <dd>A snapshot of the files Claude's edit tools change, taken for each prompt that starts a turn. <code>/rewind</code> restores code, conversation or both. Doesn't cover Bash-only changes, subagent edits or anything outside your files.</dd>
 

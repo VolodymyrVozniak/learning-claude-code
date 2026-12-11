@@ -50,6 +50,9 @@
   <dt>Headless mode</dt>
   <dd><code>claude -p "prompt"</code>: one non-interactive run that prints the result and exits. <code>--output-format json</code> gives <code>is_error</code>, <code>permission_denials</code> and <code>session_id</code>; a refused tool call still exits 0. <code>--bare</code> skips hooks, CLAUDE.md and auto-discovery and needs an API key.</dd>
 
+  <dt>claude-code-action</dt>
+  <dd>The GitHub Action (<code>anthropics/claude-code-action@v1</code>) that runs Claude Code on a runner. No <code>prompt</code> input: answers <code>@claude</code> mentions from users with write access. With a <code>prompt</code>: runs on any event. Bash isn't pre-allowed; pass CLI flags in <code>claude_args</code>.</dd>
+
   <dt>Checkpoint</dt>
   <dd>A snapshot of the files Claude's edit tools change, taken for each prompt that starts a turn. <code>/rewind</code> restores code, conversation or both. Doesn't cover Bash-only changes, subagent edits or anything outside your files.</dd>
 

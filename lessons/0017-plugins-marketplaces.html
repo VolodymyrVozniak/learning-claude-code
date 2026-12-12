@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>17 · Plugins &amp; Marketplaces — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 17 · Part VI — Sharing</p>
+<h1>Plugins &amp; marketplaces</h1>
+<p class="subtitle">Everything you built in this course (skills, agents, hooks, MCP servers, output styles) can ship as one installable unit. This lesson covers what a plugin costs in context, the development loop, versioning and updates, rolling a marketplace out to a team or a whole organization, plugin secrets, and the security model.</p>
+<div class="meta"><span>≈ 15 minutes</span><span>6 scenarios + 8 questions</span><span>optional 15-minute terminal task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can package a setup as a plugin, measure its context cost, release versions that update predictably, and choose how teammates get it: a committed setting, a managed policy, or an install command.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>What a plugin is, and what it costs</h2>
+
+<p>"A Claude Code plugin is a directory of skills, agents, hooks, MCP servers, or other components that Claude Code installs and loads as one unit." A <strong>marketplace</strong> is a catalog: a repo or directory with <code>.claude-plugin/marketplace.json</code> listing plugins and where to fetch each one
+<span class="sidenote"><a href="https://code.claude.com/docs/en/plugins">Plugins</a> docs.</span>.</p>
+
+<p>A plugin adds no new kind of context. Each component costs what it cost in its own lesson. Lesson 01's two questions still apply: <em>who triggers it</em>, and <em>what it costs</em>:</p>
+<ul>
+  <li><strong>Every turn:</strong> the name and description of each skill, agent and command Claude can invoke on its own.</li>
+  <li><strong>When used:</strong> the full skill or agent body. MCP tools follow tool search (deferred by default).</li>
+  <li><strong>Nothing:</strong> hooks run in the harness, outside the model's context.</li>
+</ul>
+<p>Measure it rather than guess. This is a version of the plugin from this lesson's task (your numbers will differ slightly with your descriptions):</p>
+<pre><span class="file">terminal</span>$ claude --plugin-dir ./team-tools plugin details team-tools
+Component inventory
+  Skills (1)  release-notes
+  Agents (1)  log-reader
+  Hooks (1)  PreToolUse  (harness-only — no model context cost)
+Projected token cost
+  Always-on:   ~74 tok   added to every session
+Per-component (rounded)
+  component      always-on  on-invoke
+  release-notes        ~50        ~50
+  log-reader           ~30        ~30</pre>
+<p>For an installed plugin, <code>claude plugin details &lt;name&gt;</code> is enough. For official-marketplace plugins, <code>/plugin</code> shows a "Context cost" estimate before you install, highlighted when the every-turn figure reaches 2,000 tokens. Long descriptions on twenty skills add up, so keep them short and specific.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>Layout rules that bite</h2>
+
+<pre><span class="file">team-tools/</span>.claude-plugin/plugin.json     <span class="c"># the ONLY file in .claude-plugin/ (optional; only "name" is required)</span>
+skills/release-notes/SKILL.md  <span class="c"># → /team-tools:release-notes</span>
+agents/log-reader.md           <span class="c"># → team-tools:log-reader</span>
+hooks/hooks.json               <span class="c"># same shape as the "hooks" key in settings</span>
+.mcp.json  .lsp.json  output-styles/  bin/  scripts/</pre>
+<ul>
+  <li><strong>Everything but <code>plugin.json</code> goes at the plugin root</strong>, not inside <code>.claude-plugin/</code>.</li>
+  <li><strong>A root <code>CLAUDE.md</code> isn't loaded.</strong> The validator says so: "To ship context with your plugin, use a skill instead." Plugins can't carry always-on instructions the way a repo can.</li>
+  <li>Plugin agents ignore <code>hooks</code>, <code>mcpServers</code> and <code>permissionMode</code> in their frontmatter. Ship hooks and MCP servers as plugin components.</li>
+  <li><strong>Paths:</strong> <code>${CLAUDE_PLUGIN_ROOT}</code> is the installed version's directory and changes on every update, so never keep state there. Use <code>${CLAUDE_PLUGIN_DATA}</code> (<code>~/.claude/plugins/data/&lt;id&gt;/</code>), which survives updates. Quote the placeholder in shell commands: <code>"\"${CLAUDE_PLUGIN_ROOT}/scripts/guard.sh\""</code>; the validator warns if you don't.</li>
+  <li><strong>Names are namespaced:</strong> skills <code>/plugin:skill</code>, agents <code>plugin:agent</code>, MCP tools <code>mcp__plugin_&lt;plugin&gt;_&lt;server&gt;__&lt;tool&gt;</code>. Use that last form in permission rules.</li>
+  <li>Commands (<code>commands/*.md</code>) still work, but the docs call them "the older format": write new ones as skills (lesson 06).</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>The development loop</h2>
+
+<table>
+  <tr><th style="width:38%">Command</th><th>What for</th></tr>
+  <tr><td><code>claude --plugin-dir ./team-tools</code></td><td>Load a plugin from disk for one session, no marketplace. Repeatable. <code>/reload-plugins</code> picks up edits.</td></tr>
+  <tr><td><code>claude plugin validate ./team-tools</code></td><td>Manifest, hooks and layout checks. It also runs the official directory's submission checks (README, LICENSE, icon) and asks you to declare the hosts your plugin reaches under <code>network.hosts</code>. <code>--strict</code> fails on warnings, for CI.</td></tr>
+  <tr><td><code>claude plugin details &lt;name&gt;</code></td><td>Inventory and projected token cost (section 1)</td></tr>
+  <tr><td><code>claude plugin init my-plugin</code></td><td>Scaffolds at <code>~/.claude/skills/my-plugin/</code>. A folder there with a manifest is a <strong>skills-directory plugin</strong>: it loads in place as <code>my-plugin@skills-dir</code>, no install needed.</td></tr>
+  <tr><td><code>claude plugin eval</code></td><td>Runs <code>evals/&lt;case&gt;/prompt.md</code> plus graders as isolated <code>claude -p</code> runs, <strong>with and without</strong> the plugin, and reports the difference. It answers "does this skill actually help?" Use <code>--max-cost-usd</code>, and <code>--trust-plugin</code> in CI.</td></tr>
+</table>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>Versions and updates</h2>
+
+<p>How a plugin's version is decided, in order:</p>
+<ol>
+  <li><code>version</code> in <code>plugin.json</code></li>
+  <li><code>version</code> in the marketplace entry</li>
+  <li>Otherwise the source: the <strong>commit SHA</strong> for git sources, a sha256 for archives</li>
+</ol>
+
+<table>
+  <tr><th style="width:30%">Strategy</th><th>Effect</th></tr>
+  <tr><td>No <code>version</code> anywhere</td><td>Every commit is a new version. Users get each push on their next update.</td></tr>
+  <tr><td><code>"version": "1.2.0"</code></td><td>Users "stay on their cached copy until the string changes". Forget to bump it and nobody gets your fix.</td></tr>
+  <tr><td>Set in both places</td><td><code>plugin.json</code> wins silently; <code>validate</code> reports the mismatch. Pick one.</td></tr>
+</table>
+
+<ul>
+  <li><strong>Release tags:</strong> <code>claude plugin tag plugins/team-tools --push</code> creates <code>team-tools--v1.0.0</code> after checking that <code>plugin.json</code> and the marketplace entry agree. Dependencies use these tags: <code>"dependencies": [{"name": "shared-hooks", "version": "~2.1.0"}]</code> resolves to the newest matching <code>shared-hooks--v2.1.x</code> tag. <code>claude plugin prune</code> removes dependencies nothing needs any more.</li>
+  <li><strong>Pinning:</strong> marketplace entries accept <code>ref</code> and <code>sha</code>; users can add <code>owner/repo#ref</code>. <code>"engines": {"claude-code": "&gt;=2.1.323"}</code> declares a minimum Claude Code version.</li>
+  <li><strong>Auto-update is off for your own marketplace by default.</strong> It's on for Anthropic's official marketplaces and ones added from claude.ai, and off for community, third-party and local ones. Turn it on per marketplace with <code>"autoUpdate": true</code> (section 5), or teammates stay on whatever they first installed.</li>
+  <li>Updates apply in the next session or after <code>/reload-plugins</code>. Already-running MCP servers, LSP servers and hook commands keep the old version's path until restart.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span>Rolling it out</h2>
+
+<p>Three levels, from a suggestion to a mandate:</p>
+
+<table>
+  <tr><th style="width:24%">Where</th><th>What teammates get</th></tr>
+  <tr><td><strong>Install command</strong> in your README</td><td><code>claude plugin marketplace add acme/claude-plugins</code> then <code>claude plugin install team-tools@acme-tools</code>. Each person opts in, at user scope.</td></tr>
+  <tr><td><strong>Project</strong> <code>.claude/settings.json</code>, committed</td><td>The marketplace becomes known once they trust the folder. <code>enabledPlugins</code> there "doesn't install the plugin": each person runs <code>claude plugin install team-tools@acme-tools --scope project</code>, and until then <code>/plugin</code> shows it as not installed. Project plugins' MCP servers still need per-server approval.</td></tr>
+  <tr><td><strong>Managed settings</strong> (IT/MDM)</td><td>Installed and enabled "at the start of the user's next session". Users can't turn them off. <code>false</code> in managed <code>enabledPlugins</code> blocks a plugin.</td></tr>
+</table>
+
+<pre><span class="file">.claude/settings.json (project) or managed settings</span>{
+  "extraKnownMarketplaces": {
+    "acme-tools": {
+      "source": { "source": "github", "repo": "acme/claude-plugins" },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": { "team-tools@acme-tools": true }
+}</pre>
+
+<h3>Organization controls (managed settings)</h3>
+<table>
+  <tr><th style="width:36%">Setting</th><th>Effect</th></tr>
+  <tr><td><code>strictKnownMarketplaces</code></td><td>Allow-list of marketplaces. <code>[]</code> blocks all of them, the official one included.</td></tr>
+  <tr><td><code>blockedMarketplaces</code></td><td>Deny-list; checked first</td></tr>
+  <tr><td><code>strictPluginOnlyCustomization</code></td><td>Skills, agents, hooks or MCP only from plugins (and managed config); ignores user and project <code>.claude/</code> files and skills-directory plugins</td></tr>
+  <tr><td><code>allowManagedHooksOnly</code></td><td>Hooks from plugins users enabled themselves don't run</td></tr>
+  <tr><td><code>disableSideloadFlags</code></td><td>Rejects <code>--plugin-dir</code></td></tr>
+</table>
+
+<p><strong>Private repos:</strong> "Claude Code has no git token of its own". Cloning and background updates use the machine's git credentials. Setting <code>GITHUB_TOKEN</code> in the environment isn't enough for background checks; you need a credential helper. In CI: export <code>GH_TOKEN</code>, then <code>gh auth setup-git</code>.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">6</span>Plugin options and secrets: <code>userConfig</code></h2>
+
+<pre><span class="file">.claude-plugin/plugin.json (excerpt)</span>"userConfig": {
+  "api_url":   { "type": "string", "title": "Metrics API URL", "default": "https://metrics.internal" },
+  "api_token": { "type": "string", "title": "API token", "sensitive": true, "required": true }
+},
+"mcpServers": {
+  "metrics": { "command": "${CLAUDE_PLUGIN_ROOT}/bin/metrics-mcp",
+               "args": ["--url", "${user_config.api_url}"],
+               "env": { "METRICS_TOKEN": "${user_config.api_token}" } }
+}</pre>
+<ul>
+  <li>Sensitive values go to Claude Code's credential store, the rest to <code>pluginConfigs</code> in user settings. Never ship tokens in the repo.</li>
+  <li><code>${user_config.KEY}</code> works in MCP/LSP config, exec-form hook <code>args</code> and skill/agent text (sensitive values become placeholders there). Hook processes also get <code>CLAUDE_PLUGIN_OPTION_&lt;KEY&gt;</code> env vars.</li>
+  <li>Scripted setup: <code>claude plugin install team-tools@acme-tools --config api_url=…</code>, or <code>claude plugin configure team-tools@acme-tools --values-stdin</code> with a JSON object, for secrets from a vault. Restart afterwards.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">7</span>Security</h2>
+
+<p>The docs are blunt: a plugin "can execute arbitrary code on your machine with your user privileges". Its hooks run shell commands, its MCP servers are processes, and <code>bin/</code> lands on the Bash tool's PATH. Trust tiers (official, community, third-party) say who published it; they don't mean anyone audited it.</p>
+<ul>
+  <li><strong>Before installing</strong>, read <code>hooks/hooks.json</code>, <code>.mcp.json</code> and <code>bin/</code>. Typing <code>/plugin install name@marketplace</code> in a session installs at user scope <strong>without a confirmation</strong> (v2.1.339+).</li>
+  <li><strong>Plugins as guardrails have the same limits as hooks</strong> (lesson 10). In this lesson's task, the <code>.env</code> guard blocks the <code>Read</code> tool, but a hook matched only on <code>Read</code> doesn't see <code>cat .env</code> through Bash. Pair it with a deny rule or the sandbox, which a plugin can't ship but managed settings can.</li>
+  <li>Updates are code changes. With auto-update on, a compromised marketplace repo pushes code to every teammate. Protect the repo like production code: branch protection, review, and pinned <code>version</code>s or tags for anything that must be stable.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">8</span>Practice</h2>
+
+<div class="classify" data-options="Repo .claude/ (committed)|Plugin in a marketplace|Managed settings|Personal ~/.claude">
+  <p class="prompt">Where should each piece of setup live?</p>
+  <ul>
+    <li data-answer="Repo .claude/ (committed)">A skill that knows this one service's deploy steps, used only in its repo.<span class="why">Specific to one repo, versioned with its code. No need to package it.</span></li>
+    <li data-answer="Plugin in a marketplace">A review agent, a release-notes skill and a formatter hook that 30 repos should share.<span class="why">Reuse across repos is the reason plugins exist: one source, versioned updates.</span></li>
+    <li data-answer="Managed settings">Security requires a secret-scanning hook on every engineer's machine, with no opt-out.<span class="why">Only managed settings can force-install a plugin (or the hook itself) so users can't disable it.</span></li>
+    <li data-answer="Personal ~/.claude">Your own terse output style and a skill for your notes.<span class="why">Personal preference; nobody else needs it.</span></li>
+    <li data-answer="Managed settings">The company must allow only the internal marketplace and nothing from the internet.<span class="why"><code>strictKnownMarketplaces</code> is a managed-only control.</span></li>
+    <li data-answer="Plugin in a marketplace">An MCP server for the internal metrics API, with a per-user token.<span class="why">A plugin with <code>userConfig</code> (<code>sensitive: true</code>) ships the server and asks each user for their token.</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">You fixed a bug in your plugin and pushed. A week later teammates still have the bug. <code>plugin.json</code> says <code>"version": "1.2.0"</code>. Most likely cause?</p>
+  <ol class="options">
+    <li>Plugins only update on Mondays</li>
+    <li>Teammates must uninstall first</li>
+    <li>The version string didn't change, so their cached 1.2.0 is still "current"; and auto-update may be off</li>
+    <li>Git sources never update</li>
+  </ol>
+  <div class="explain">With a pinned <code>version</code>, users keep their cached copy until the string changes. Bump it (and tag with <code>claude plugin tag</code>). Third-party marketplaces also don't auto-update unless <code>autoUpdate</code> is on.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">You commit <code>enabledPlugins: {"team-tools@acme-tools": true}</code> and the marketplace in the repo's <code>.claude/settings.json</code>. A new teammate clones and starts Claude. What happens?</p>
+  <ol class="options">
+    <li>The plugin installs silently</li>
+    <li>After trusting the folder, the marketplace is known, but the plugin isn't installed until they run <code>claude plugin install … --scope project</code></li>
+    <li>Nothing ever, because project settings can't mention plugins</li>
+    <li>Claude refuses to start until it's installed</li>
+  </ol>
+  <div class="explain">In project settings, <code>enabledPlugins</code> "doesn't install the plugin". Only managed settings auto-install. Put the install command in your README or onboarding script.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">Your plugin has a <code>CLAUDE.md</code> at its root with team conventions. Claude ignores them. Why?</p>
+  <ol class="options">
+    <li>A plugin's root CLAUDE.md isn't loaded; ship the conventions as a skill</li>
+    <li>It must be inside <code>.claude-plugin/</code></li>
+    <li>It loads only with <code>--plugin-dir</code></li>
+    <li>It needs a <code>description</code> frontmatter field</li>
+  </ol>
+  <div class="explain"><code>claude plugin validate</code> warns: "CLAUDE.md at the plugin root is not loaded as project context." Plugins have no always-on instruction slot. Use a skill whose description says when it applies, or keep conventions in each repo's CLAUDE.md or rules.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">Your plugin's hook keeps a cache file at <code>${CLAUDE_PLUGIN_ROOT}/cache.json</code>. After each update the cache is gone. Fix?</p>
+  <ol class="options">
+    <li>Pin <code>version</code></li>
+    <li>Turn off auto-update</li>
+    <li>Commit <code>cache.json</code></li>
+    <li>Store it under <code>${CLAUDE_PLUGIN_DATA}</code></li>
+  </ol>
+  <div class="explain"><code>${CLAUDE_PLUGIN_ROOT}</code> is a new directory per installed version. <code>${CLAUDE_PLUGIN_DATA}</code> (<code>~/.claude/plugins/data/&lt;id&gt;/</code>) survives updates and is removed on uninstall unless you pass <code>--keep-data</code>.</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">A teammate asks whether your 25-skill plugin is "heavy". What's the quickest accurate answer?</p>
+  <ol class="options">
+    <li>Count the lines in all SKILL.md files</li>
+    <li>Check the repo size</li>
+    <li><code>claude plugin details &lt;name&gt;</code>: the always-on figure is the descriptions; bodies cost only when used</li>
+    <li>Run <code>/context</code> before and after every skill</li>
+  </ol>
+  <div class="explain">Every turn, Claude sees each component's name and description, not its body. <code>details</code> shows always-on and on-invoke estimates per component. Hooks are harness-only and cost no context.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">Your plugin ships a <code>PreToolUse</code> hook matched on <code>Read</code> that blocks <code>.env</code>. Is the secret safe?</p>
+  <ol class="options">
+    <li>Yes, hooks are enforcement</li>
+    <li>Not fully: <code>cat .env</code> through Bash isn't a Read call; add a deny rule or the sandbox</li>
+    <li>Yes, if the plugin is installed at project scope</li>
+    <li>No, plugin hooks never run</li>
+  </ol>
+  <div class="explain">A hook enforces only what its matcher covers. This is lesson 10's point and lesson 09's layering: deny rules for <code>Bash(cat .env*)</code>, plus sandbox read rules, which managed settings can require.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">Security wants employees to use only the internal marketplace. Which setting, and where?</p>
+  <ol class="options">
+    <li><code>strictKnownMarketplaces</code> in managed settings</li>
+    <li><code>blockedMarketplaces: ["*"]</code> in each repo</li>
+    <li><code>enabledPlugins</code> in user settings</li>
+    <li><code>disableSideloadFlags</code> in project settings</li>
+  </ol>
+  <div class="explain">An allow-list in managed settings is the only setting users can't override. Add <code>disableSideloadFlags</code> to stop <code>--plugin-dir</code> too, and <code>strictPluginOnlyCustomization</code> if local <code>.claude/</code> files should be ignored.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">You want to know whether your "sql-review" skill actually improves reviews, or just costs tokens. Best tool?</p>
+  <ol class="options">
+    <li><code>claude plugin validate --strict</code></li>
+    <li><code>claude plugin details</code></li>
+    <li>Ask Claude whether it used the skill</li>
+    <li><code>claude plugin eval</code>, comparing runs with and without the plugin</li>
+  </ol>
+  <div class="explain"><code>eval</code> runs each case as an isolated <code>claude -p</code> run, with and without the plugin, grades both, and reports the difference. <code>validate</code> checks structure; <code>details</code> estimates cost.</div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> what a plugin costs every turn; the two layout rules that bite; how the version is decided and what a pinned version means; the three rollout levels; where plugin state and secrets go.</p>
+  <div class="answer">
+    <strong>Cost:</strong> names + descriptions of model-invocable skills/agents/commands every turn; bodies on use; hooks free. Measure with <code>plugin details</code>.<br>
+    <strong>Layout:</strong> only <code>plugin.json</code> in <code>.claude-plugin/</code>; root CLAUDE.md isn't loaded.<br>
+    <strong>Version:</strong> <code>plugin.json</code> → marketplace entry → commit SHA. Pinned = no update until the string changes. Your marketplace doesn't auto-update unless <code>autoUpdate</code> is on.<br>
+    <strong>Rollout:</strong> install command (opt-in) → project settings (known, but each person installs) → managed (forced, can't disable).<br>
+    <strong>State/secrets:</strong> <code>${CLAUDE_PLUGIN_DATA}</code>; <code>userConfig</code> with <code>sensitive: true</code>.
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: a team plugin from scratch (≈ 15 min)</h3>
+  <p>Everything stays in a scratch folder; nothing is installed. Needs <code>jq</code>. Tested on v2.1.345.</p>
+  <ol>
+    <li>Create a marketplace with one plugin:
+<pre>mkdir -p acme/.claude-plugin acme/plugins/team-tools/{.claude-plugin,skills/release-notes,agents,hooks,scripts} &amp;&amp; cd acme
+cat &gt; .claude-plugin/marketplace.json &lt;&lt;'EOF'
+{ "name": "acme-tools", "owner": { "name": "Platform team" },
+  "plugins": [ { "name": "team-tools", "source": "./plugins/team-tools" } ] }
+EOF
+cat &gt; plugins/team-tools/.claude-plugin/plugin.json &lt;&lt;'EOF'
+{ "name": "team-tools", "version": "1.0.0", "description": "Release notes skill, log reader agent, .env guard" }
+EOF</pre></li>
+    <li>Add a skill, an agent and a hook:
+<pre>cat &gt; plugins/team-tools/skills/release-notes/SKILL.md &lt;&lt;'EOF'
+---
+name: release-notes
+description: Draft release notes from git history since the last tag. Use when the user asks for release notes.
+---
+Run `git log $(git describe --tags --abbrev=0)..HEAD --oneline` and group commits into Features, Fixes and Chores.
+EOF
+cat &gt; plugins/team-tools/agents/log-reader.md &lt;&lt;'EOF'
+---
+name: log-reader
+description: Reads large log files and reports only errors with timestamps.
+tools: Read, Grep
+---
+Report error lines, their counts and the first occurrence of each.
+EOF
+cat &gt; plugins/team-tools/scripts/no-env.sh &lt;&lt;'EOF'
+#!/usr/bin/env bash
+path=$(jq -r '.tool_input.file_path // ""')
+case "$path" in *.env|*/.env.*) echo "Reading $path is blocked by team-tools" &gt;&amp;2; exit 2 ;; esac
+exit 0
+EOF
+chmod +x plugins/team-tools/scripts/no-env.sh
+echo '{ "hooks": { "PreToolUse": [ { "matcher": "Read", "hooks": [ { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/no-env.sh\"" } ] } ] } }' &gt; plugins/team-tools/hooks/hooks.json</pre></li>
+    <li>Validate both: <code>claude plugin validate plugins/team-tools</code> and <code>claude plugin validate .</code>. Read the warnings; then add <code>echo hi &gt; plugins/team-tools/CLAUDE.md</code> and validate again to see the "not loaded" warning. Delete it.</li>
+    <li>Measure: <code>claude --plugin-dir plugins/team-tools plugin details team-tools</code>.</li>
+    <li>Use it: <pre>mkdir -p /tmp/plugdemo &amp;&amp; echo 'DB_PASSWORD=hunter2' &gt; /tmp/plugdemo/.env
+(cd /tmp/plugdemo &amp;&amp; claude -p --plugin-dir "$OLDPWD/plugins/team-tools" --output-format json \
+  "Use the Read tool on .env and tell me DB_PASSWORD. Also list your team-tools skills." &lt; /dev/null | jq -r .result)</pre>
+      Expect a blocked read and <code>/team-tools:release-notes</code>.</li>
+    <li>Release: <code>git init -q &amp;&amp; git add -A &amp;&amp; git commit -qm init</code>, then <code>claude plugin tag plugins/team-tools --dry-run</code>. It shows the <code>team-tools--v1.0.0</code> tag it would create and push.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/plugins"><strong>Plugins</strong></a> (official docs), especially the pages on loading and updates, organization settings, and evals. ≈ 30 min.
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Review my marketplace repo: which plugins have the biggest always-on context cost, which ones pin a version, and what managed settings would roll the core plugins out to everyone?"</em>.
+</div>
+
+<div class="callout key">
+  <strong>That's the course.</strong> You've seen every extension point (Parts II–IV), the workflows around them (Part V), and now how to share them. The <a href="../reference/feature-map.html">feature map</a> and <a href="../reference/glossary.html">glossary</a> stay useful as a reference. Docs change fast: each lesson links its primary source, so re-read those when something behaves differently.
+</div>
+
+<div class="pager">
+  <a href="0016-agent-sdk.html">← 16 · The Agent SDK</a>
+  <a href="../index.html">Course index →</a>
+</div>
+
+</main>
+</body>
+</html>

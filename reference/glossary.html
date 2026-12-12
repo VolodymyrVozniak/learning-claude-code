@@ -127,7 +127,10 @@
   <dd>An OS-enforced boundary (Seatbelt on macOS, bubblewrap on Linux) on the filesystem writes and network access of Bash commands and their child processes. Off by default.</dd>
 
   <dt>Plugin</dt>
-  <dd>An installable bundle of skills, subagents, hooks, MCP servers and more, distributed through a marketplace.</dd>
+  <dd>An installable bundle of skills, subagents, hooks, MCP servers and more, distributed through a marketplace. Skills are namespaced (<code>/plugin:skill</code>); a root CLAUDE.md isn't loaded. <code>claude plugin details</code> shows its every-turn context cost.</dd>
+
+  <dt>Marketplace</dt>
+  <dd>A catalog of plugins: a repo or directory with <code>.claude-plugin/marketplace.json</code>. Teams declare it in <code>extraKnownMarketplaces</code>; only managed settings force-install its plugins. Auto-update is off for your own marketplaces unless you set <code>autoUpdate</code>.</dd>
 </dl>
 </main>
 </body>

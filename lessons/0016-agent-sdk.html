@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16 · The Agent SDK — Claude Code Course</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">← Claude Code Course</a>
+  <span><a href="../reference/feature-map.html">Cheat sheet</a> · <a href="../reference/glossary.html">Glossary</a></span>
+</nav>
+
+<p class="kicker">Lesson 16 · Part V — Workflows</p>
+<h1>The Agent SDK</h1>
+<p class="subtitle">Claude Code's agent loop as a Python or TypeScript library. Everything from the earlier lessons (tools, permissions, hooks, MCP, subagents, sessions) shows up again, this time as function arguments and callbacks in your own program.</p>
+<div class="meta"><span>≈ 15 minutes</span><span>6 scenarios + 8 questions</span><span>optional 15-minute coding task</span></div>
+
+<p><strong>By the end of this lesson</strong> you can decide when the SDK beats <code>claude -p</code>, write a small agent with a custom tool, a guard hook and structured output, and control exactly what it loads and what it may do.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">1</span>What it is, and when to use it</h2>
+
+<p>The <strong>Claude Agent SDK</strong> (formerly the Claude Code SDK) gives you "the same tools, agent loop, and context management that power Claude Code", as a library. Under the hood it runs the Claude Code binary, which both SDKs bundle, so you don't install the CLI separately
+<span class="sidenote"><a href="https://code.claude.com/docs/en/agent-sdk/overview">Agent SDK overview</a>.</span>. Lesson 14's <code>claude -p</code> is the same engine driven from the shell.</p>
+
+<table>
+  <tr><th style="width:26%">Option</th><th>You get</th><th style="width:32%">Pick it when</th></tr>
+  <tr><td><code>claude -p</code></td><td>The agent, from a shell command; JSON out</td><td>Scripts and CI steps; one call, one answer</td></tr>
+  <tr><td><strong>Agent SDK</strong></td><td>The agent inside your program: typed messages as they stream, Python/TS callbacks for permissions and hooks, tools written as functions</td><td>Your own app or service needs the agent, and you want code (not shell flags) in the loop</td></tr>
+  <tr><td>Client SDK (Messages API)</td><td>Raw model calls; you write the loop and the tools</td><td>You don't want Claude Code's tools or behaviour at all</td></tr>
+  <tr><td>Managed Agents</td><td>An Anthropic-hosted agent with a managed sandbox</td><td>You don't want to run the agent's machine yourself</td></tr>
+</table>
+
+<p>Typical SDK uses: an internal Slack bot that answers questions about your repos, a data-quality agent called from an Airflow task, an incident helper that reads logs through your own tools, a migration service that opens PRs.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">2</span>Install and auth</h2>
+
+<pre><span class="file">terminal</span>uv add claude-agent-sdk                       <span class="c"># Python 3.10+  (or: pip install claude-agent-sdk)</span>
+npm install @anthropic-ai/claude-agent-sdk    <span class="c"># Node 18.14+</span>
+export ANTHROPIC_API_KEY=sk-ant-…             <span class="c"># or CLAUDE_CODE_USE_BEDROCK / _VERTEX / _FOUNDRY=1</span></pre>
+<ul>
+  <li>The SDK reads the key from the process environment. It <strong>doesn't load <code>.env</code> files</strong>: load them yourself (e.g. <code>python-dotenv</code>) or set the variables in your deployment.</li>
+  <li>If you build a product for others, use API keys. The docs: "Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products" without approval. Don't call it "Claude Code" either.</li>
+  <li>Old names: <code>claude-code-sdk</code> / <code>@anthropic-ai/claude-code</code> and <code>ClaudeCodeOptions</code> became <code>claude-agent-sdk</code> / <code>@anthropic-ai/claude-agent-sdk</code> and <code>ClaudeAgentOptions</code>.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">3</span>Your first agent</h2>
+
+<pre><span class="file">agent.py</span>import asyncio
+from claude_agent_sdk import query, ClaudeAgentOptions, AssistantMessage, ResultMessage
+
+async def main():
+    async for message in query(
+        prompt="Review utils.py for bugs that would cause crashes. Fix any issues you find.",
+        options=ClaudeAgentOptions(
+            allowed_tools=["Read", "Glob"],     <span class="c"># pre-approve these</span>
+            permission_mode="acceptEdits",      <span class="c"># auto-approve file edits</span>
+            max_turns=20,
+        ),
+    ):
+        if isinstance(message, AssistantMessage):
+            for block in message.content:
+                if hasattr(block, "text"):
+                    print(block.text)                 <span class="c"># Claude's reasoning</span>
+                elif hasattr(block, "name"):
+                    print(f"Tool: {block.name}")      <span class="c"># a tool call</span>
+        elif isinstance(message, ResultMessage):
+            print(f"Done: {message.subtype}, ${message.total_cost_usd:.4f}")
+
+asyncio.run(main())</pre>
+
+<pre><span class="file">agent.ts (same thing)</span>import { query } from "@anthropic-ai/claude-agent-sdk";
+
+for await (const message of query({
+  prompt: "Review utils.py for bugs that would cause crashes. Fix any issues you find.",
+  options: { allowedTools: ["Read", "Glob"], permissionMode: "acceptEdits", maxTurns: 20 },
+})) {
+  if (message.type === "assistant" &amp;&amp; message.message?.content) {
+    for (const block of message.message.content) {
+      if ("text" in block) console.log(block.text);
+      else if ("name" in block) console.log(`Tool: ${block.name}`);
+    }
+  } else if (message.type === "result") {
+    console.log(`Done: ${message.subtype}`);
+  }
+}</pre>
+
+<p><code>query()</code> is an async iterator: you see every step as it happens, which is what <code>--output-format stream-json</code> gives you in the shell. The messages you'll meet:</p>
+<ul>
+  <li><code>SystemMessage</code>: first comes <code>init</code> (model, tools, MCP servers, session ID); also compaction boundaries and task updates.</li>
+  <li><code>AssistantMessage</code> (text and tool calls) and <code>UserMessage</code> (tool results go back to the model as user turns).</li>
+  <li><code>ResultMessage</code>, last: <code>subtype</code>, <code>is_error</code>, <code>result</code>, <code>session_id</code>, <code>total_cost_usd</code>, <code>num_turns</code>, <code>permission_denials</code>, <code>structured_output</code>. The same fields as lesson 14's JSON, and the same rule applies: <strong>check <code>is_error</code> and <code>permission_denials</code></strong>, not just that it finished. In Python, <code>query()</code> also raises an exception after yielding an error result.</li>
+</ul>
+<p><strong>Subtypes:</strong> <code>success</code>, <code>error_max_turns</code>, <code>error_max_budget_usd</code> (with <code>max_budget_usd</code>), <code>error_during_execution</code>, <code>error_max_structured_output_retries</code>.</p>
+
+<p><strong>One-off vs conversation (Python):</strong> <code>query()</code> starts a new session per call. <code>ClaudeSDKClient</code> keeps one session open across several <code>client.query(…)</code> calls and supports interrupts: use it for chat-like apps, or when your next message depends on Claude's answer. TypeScript has no client object; pass <code>continue: true</code> or <code>resume</code> on the next <code>query()</code>.</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">4</span>What loads: the SDK's context</h2>
+
+<p>This is lesson 02's question for the SDK, and the answer surprises people: <strong>by default, the SDK loads what the CLI loads.</strong> Omitting <code>setting_sources</code> equals <code>["user", "project", "local"]</code>: your settings and their hooks and permission rules, CLAUDE.md files, rules, and skills, agents and commands from <code>.claude/</code>, relative to <code>cwd</code>.</p>
+
+<table>
+  <tr><th style="width:24%"><code>setting_sources</code></th><th>Loads</th></tr>
+  <tr><td><code>"user"</code></td><td><code>~/.claude/settings.json</code>, <code>~/.claude/CLAUDE.md</code>, <code>~/.claude/rules/</code>, user skills/agents/commands</td></tr>
+  <tr><td><code>"project"</code></td><td><code>&lt;cwd&gt;/.claude/settings.json</code> and its hooks; CLAUDE.md and <code>.claude/rules/</code> (cwd and parents); project skills, agents, commands</td></tr>
+  <tr><td><code>"local"</code></td><td><code>CLAUDE.local.md</code>, <code>.claude/settings.local.json</code></td></tr>
+  <tr><td><code>[]</code></td><td>None of these. Use for services, CI and anything multi-tenant.</td></tr>
+</table>
+
+<div class="callout warn">
+<strong><code>[]</code> isn't total isolation.</strong> Managed policy settings, <code>~/.claude.json</code>, auto memory (<code>~/.claude/projects/…/memory/</code>) and claude.ai MCP connectors are read regardless. Turn those off with <code>CLAUDE_CODE_DISABLE_AUTO_MEMORY=1</code>, <code>strict_mcp_config=True</code> and a dedicated <code>CLAUDE_CONFIG_DIR</code>. The docs: "Do not rely on default <code>query()</code> options for multi-tenant isolation."
+</div>
+
+<ul>
+  <li><strong>System prompt:</strong> to get Claude Code's own prompt (tool guidance, coding behaviour), ask for it: <code>system_prompt={"type": "preset", "preset": "claude_code", "append": "You review SQL migrations."}</code>. Otherwise pass your own string. Since v0.1.0 the SDK no longer applies Claude Code's prompt unless you ask.</li>
+  <li><strong>Skills</strong> are discovered from disk only (<code>.claude/skills/&lt;name&gt;/SKILL.md</code> under a loaded source); there's no API to register one in code.</li>
+  <li>Long runs compact automatically, as in the CLI. Persistent instructions belong in CLAUDE.md or the system prompt, not the first message, because they survive compaction (lesson 02).</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">5</span>Permissions in code</h2>
+
+<p>The default mode is <code>default</code> (Manual): any call that needs approval is <strong>denied</strong> unless an allow rule, a hook, a <code>can_use_tool</code> callback or a permission prompt tool approves it. Same as <code>-p</code>, and the same trap: a <code>permissions.defaultMode</code> in loaded settings overrides it.</p>
+
+<table>
+  <tr><th style="width:30%">Option</th><th>Effect</th></tr>
+  <tr><td><code>tools=["Read", "Grep"]</code></td><td>Which built-in tools <em>exist</em>. <code>[]</code> = none. The real allow-list.</td></tr>
+  <tr><td><code>allowed_tools=[…]</code></td><td>Pre-approves calls. <strong>Not a whitelist:</strong> other tools are still callable, subject to the mode.</td></tr>
+  <tr><td><code>disallowed_tools=[…]</code></td><td>Bare name removes the tool; <code>"Bash(rm *)"</code> denies matching calls in every mode, even <code>bypassPermissions</code></td></tr>
+  <tr><td><code>permission_mode</code></td><td><code>default</code>, <code>dontAsk</code>, <code>acceptEdits</code>, <code>plan</code>, <code>auto</code>, <code>bypassPermissions</code></td></tr>
+  <tr><td><code>can_use_tool</code></td><td>Your async function decides when nothing else did: return <code>PermissionResultAllow(updated_input=…)</code> or <code>PermissionResultDeny(message=…)</code>. This is how you build an "Approve?" button in your own UI.</td></tr>
+</table>
+
+<p><strong>Order of evaluation:</strong> hooks → deny rules → ask rules → permission mode → allow rules → <code>can_use_tool</code>. Two consequences: a deny always wins; and if you also list a tool in <code>allowed_tools</code>, your <code>can_use_tool</code> never sees it.</p>
+<p><strong>Subagents inherit</strong> <code>plan</code>, <code>acceptEdits</code>, <code>auto</code> and <code>bypassPermissions</code> from the main session. The docs warn that inheriting bypass "grants them full, autonomous system access".</p>
+
+<!-- ====================================================== -->
+<h2><span class="num">6</span>Custom tools and hooks: functions, not processes</h2>
+
+<p>In lesson 08 you built an MCP server as a separate process. In the SDK, a tool is a decorated function, served by an <strong>in-process MCP server</strong>:</p>
+
+<pre><span class="file">tools.py</span>from typing import Any
+from claude_agent_sdk import tool, create_sdk_mcp_server
+
+OWNERS = {"billing-api": "team-payments", "etl-nightly": "team-data", "gke-prod": "team-platform"}
+
+@tool("get_service_owner", "Look up which team owns a service", {"service": str})
+async def get_service_owner(args: dict[str, Any]) -&gt; dict[str, Any]:
+    owner = OWNERS.get(args["service"])
+    if owner is None:
+        return {"content": [{"type": "text", "text": f"Unknown service: {args['service']}"}], "is_error": True}
+    return {"content": [{"type": "text", "text": owner}]}
+
+ops = create_sdk_mcp_server(name="ops", version="1.0.0", tools=[get_service_owner])
+<span class="c"># options: mcp_servers={"ops": ops}, allowed_tools=["mcp__ops__get_service_owner"]</span></pre>
+<ul>
+  <li>The tool's name for permissions is <code>mcp__&lt;key in mcp_servers&gt;__&lt;tool&gt;</code>, as for any MCP tool.</li>
+  <li>TypeScript: <code>tool(name, description, zodSchema, handler)</code> and <code>createSdkMcpServer({…})</code>.</li>
+  <li>Tool search is on by default, so SDK tools are deferred until needed (lesson 08): a big toolbox doesn't fill the context up front.</li>
+  <li>External MCP servers work too: <code>mcp_servers={"github": {"command": "…", "args": […]}}</code>.</li>
+</ul>
+
+<p><strong>Hooks</strong> (lesson 10) become async callbacks. Same events and same JSON decisions, no shell script:</p>
+<pre><span class="file">hooks.py</span>from claude_agent_sdk import HookMatcher
+
+async def block_destructive(input_data, tool_use_id, context):
+    command = input_data.get("tool_input", {}).get("command", "")
+    if "rm -rf" in command or "terraform destroy" in command:
+        return {"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": "Destructive command blocked",
+        }}
+    return {}   <span class="c"># no decision: normal permissions apply</span>
+
+<span class="c"># options: hooks={"PreToolUse": [HookMatcher(matcher="Bash", hooks=[block_destructive])]}</span></pre>
+<p>Python supports the main events (<code>PreToolUse</code>, <code>PostToolUse</code>, <code>UserPromptSubmit</code>, <code>Stop</code>, <code>SubagentStart</code>/<code>Stop</code>, <code>PreCompact</code>, <code>PermissionRequest</code>, …) but <strong>not <code>SessionStart</code>/<code>SessionEnd</code></strong>; TypeScript has those. Shell hooks from settings files also run if their setting source is loaded. A matcher of <code>None</code> matches every tool, including the <code>StructuredOutput</code> call that delivers a schema answer.</p>
+
+<p><strong>Subagents</strong> (lesson 07) are a dict of definitions; allow the <code>Agent</code> tool so Claude can use them:</p>
+<pre><span class="file">options (excerpt)</span>agents={"log-reader": AgentDefinition(
+    description="Reads large log files and reports only errors with timestamps.",
+    prompt="You summarize logs. Report error lines, counts and the first occurrence.",
+    tools=["Read", "Grep"], model="haiku")},
+allowed_tools=["Agent", …]</pre>
+
+<!-- ====================================================== -->
+<h2><span class="num">7</span>Structured output and sessions</h2>
+
+<pre><span class="file">structured.py (excerpt)</span>schema = {"type": "object",
+          "properties": {"owner": {"type": "string"}, "severity": {"enum": ["low", "high"]}},
+          "required": ["owner", "severity"]}
+
+options = ClaudeAgentOptions(output_format={"type": "json_schema", "schema": schema}, …)
+async for m in query(prompt="Triage: etl-nightly failed with OOM twice today", options=options):
+    if isinstance(m, ResultMessage) and not m.is_error and m.structured_output:
+        route(m.structured_output)          <span class="c"># a dict matching the schema</span></pre>
+<ul>
+  <li>Schemas are validated as JSON Schema <strong>draft-07</strong>: generate one with Pydantic's <code>model_json_schema()</code> or Zod's <code>z.toJSONSchema(…, {target: "draft-7"})</code>. A <code>success</code> result can still lack output, so test that <code>structured_output</code> is there.</li>
+  <li><strong>Schema-valid isn't the same as true.</strong> Required fields force Claude to put <em>something</em> in them, even when it couldn't do the work (the task below shows this). Add an explicit way out, such as <code>"status": {"enum": ["done", "blocked"]}</code>, and route on it.</li>
+  <li><strong>Sessions:</strong> the <code>session_id</code> is on every <code>ResultMessage</code>. Continue with <code>resume=session_id</code>; branch with <code>resume=…, fork_session=True</code> (lesson 12's fork); <code>continue_conversation=True</code> takes the most recent session in the directory. Transcripts are saved under <code>~/.claude/projects/</code>, as in the CLI.</li>
+</ul>
+
+<!-- ====================================================== -->
+<h2><span class="num">8</span>Practice</h2>
+
+<div class="classify" data-options="claude -p|Agent SDK|Client SDK|Managed Agents">
+  <p class="prompt">Which fits each job?</p>
+  <ul>
+    <li data-answer="Agent SDK">A Slack bot in your Python service that answers questions about your repos and asks a human before running any command.<span class="why">Your own app, with an approval step in code: <code>ClaudeSDKClient</code> plus <code>can_use_tool</code>.</span></li>
+    <li data-answer="claude -p">A pre-commit hook that explains lint failures in plain English.<span class="why">One call from a shell, one answer. No program around it.</span></li>
+    <li data-answer="Client SDK">A classifier that labels support tickets in one model call, no tools.<span class="why">No agent loop and no file or shell tools needed: call the Messages API directly.</span></li>
+    <li data-answer="Agent SDK">An Airflow task that inspects a failed data load with your own <code>query_warehouse</code> tool and returns a JSON verdict.<span class="why">A custom tool written as a function, plus structured output, inside Python code you already run.</span></li>
+    <li data-answer="Managed Agents">A product team wants agents that run tasks in a sandbox without operating any machines for them.<span class="why">Anthropic hosts the harness and the sandbox.</span></li>
+    <li data-answer="claude -p">A CI step on GitLab that summarizes a Terraform plan.<span class="why">Lesson 15: a shell command in the job is enough.</span></li>
+  </ul>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">Your SDK service behaves differently on your laptop than in production. On the laptop it follows conventions nobody put in the code. Why?</p>
+  <ol class="options">
+    <li>The model is different on laptops</li>
+    <li>With <code>setting_sources</code> omitted, it loads your user and project settings, CLAUDE.md and skills, like the CLI</li>
+    <li>The SDK caches answers locally</li>
+    <li>Production blocks CLAUDE.md</li>
+  </ol>
+  <div class="explain">Omitted means <code>["user", "project", "local"]</code>. Your <code>~/.claude/CLAUDE.md</code> and skills shape the laptop runs. Set <code>setting_sources=[]</code> (or exactly the sources you mean) so both environments load the same thing.</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">You pass <code>allowed_tools=["Read", "Grep"]</code> and assume the agent can only read. What's wrong?</p>
+  <ol class="options">
+    <li>Nothing; that's a whitelist</li>
+    <li><code>Grep</code> isn't a real tool</li>
+    <li><code>allowed_tools</code> only pre-approves; other tools stay available, subject to the permission mode</li>
+    <li>You also need <code>Glob</code></li>
+  </ol>
+  <div class="explain">To limit which tools exist, use <code>tools=["Read", "Grep"]</code>. <code>allowed_tools</code> just skips approval for those calls.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">Your <code>can_use_tool</code> callback should ask a human before every Bash call, but it's never called for Bash. Your options include <code>allowed_tools=["Bash", "Read"]</code>. Why?</p>
+  <ol class="options">
+    <li>Allow rules approve the call before <code>can_use_tool</code> runs</li>
+    <li><code>can_use_tool</code> doesn't support Bash</li>
+    <li>Hooks must be registered first</li>
+    <li>Bash runs in a subagent</li>
+  </ol>
+  <div class="explain">Order: hooks → deny → ask → mode → allow → <code>can_use_tool</code>. The callback is the last resort. Remove Bash from <code>allowed_tools</code> to send its calls to your callback.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">Your agent runs locally, but in production it fails to authenticate. The key is in a <code>.env</code> file next to the script. Why?</p>
+  <ol class="options">
+    <li>Production needs an OAuth login</li>
+    <li>The key must be passed as <code>api_key=</code></li>
+    <li><code>.env</code> must be in <code>~/.claude</code></li>
+    <li>The SDK doesn't load <code>.env</code>; locally the key was exported in your shell</li>
+  </ol>
+  <div class="explain">The SDK reads <code>ANTHROPIC_API_KEY</code> from the process environment only. Set it in your deployment's secrets, or load <code>.env</code> yourself before calling <code>query()</code>.</div>
+</div>
+
+<div class="quiz" data-answer="B">
+  <p class="q">You add <code>@tool("get_service_owner", …)</code> to a server registered as <code>mcp_servers={"ops": ops}</code>. What goes in <code>allowed_tools</code>?</p>
+  <ol class="options">
+    <li><code>get_service_owner</code></li>
+    <li><code>mcp__ops__get_service_owner</code></li>
+    <li><code>ops.get_service_owner</code></li>
+    <li><code>tool:get_service_owner</code></li>
+  </ol>
+  <div class="explain">SDK tools are MCP tools: <code>mcp__&lt;server key&gt;__&lt;tool name&gt;</code>. The server key is the dict key in <code>mcp_servers</code>.</div>
+</div>
+
+<div class="quiz" data-answer="C">
+  <p class="q">A Python agent should log every session's start to your audit system. You register a <code>SessionStart</code> hook callback; it never fires. Why?</p>
+  <ol class="options">
+    <li>Hooks need <code>bypassPermissions</code></li>
+    <li>The matcher must be <code>"*"</code></li>
+    <li><code>SessionStart</code> and <code>SessionEnd</code> aren't available as Python SDK callbacks</li>
+    <li>Session hooks only run in the CLI's interactive mode</li>
+  </ol>
+  <div class="explain">TypeScript supports them; Python doesn't. In Python, log before calling <code>query()</code> and when the <code>ResultMessage</code> arrives, or use the <code>init</code> system message.</div>
+</div>
+
+<div class="quiz" data-answer="A">
+  <p class="q">You use <code>output_format</code> with a schema. Occasionally <code>structured_output</code> is missing although <code>subtype</code> is <code>"success"</code>. Right handling?</p>
+  <ol class="options">
+    <li>Check <code>is_error</code> and that <code>structured_output</code> exists; treat a missing one as a failure</li>
+    <li>Parse <code>result</code> as JSON instead</li>
+    <li>Set <code>max_turns=1</code></li>
+    <li>It can't happen with draft-07 schemas</li>
+  </ol>
+  <div class="explain">The docs say a success can lack output (e.g. Claude declines). Fail closed, as in lessons 14 and 15. Repeated validation failures end with <code>error_max_structured_output_retries</code>.</div>
+</div>
+
+<div class="quiz" data-answer="D">
+  <p class="q">Your multi-tenant service passes <code>setting_sources=[]</code>. Which can still influence a run?</p>
+  <ol class="options">
+    <li>The repo's CLAUDE.md</li>
+    <li>Project <code>.claude/settings.json</code> hooks</li>
+    <li>User skills</li>
+    <li>Auto memory and claude.ai MCP connectors</li>
+  </ol>
+  <div class="explain">Managed policy, <code>~/.claude.json</code>, auto memory and claude.ai connectors are read regardless. Disable auto memory (<code>CLAUDE_CODE_DISABLE_AUTO_MEMORY=1</code>), set <code>strict_mcp_config=True</code>, and give each tenant its own <code>CLAUDE_CONFIG_DIR</code>.</div>
+</div>
+
+<div class="recall">
+  <p class="prompt"><strong>From memory:</strong> what the SDK runs under the hood; what loads when <code>setting_sources</code> is omitted; <code>tools</code> vs <code>allowed_tools</code>; the permission evaluation order; how a custom tool is named; where structured output and the session ID appear.</p>
+  <div class="answer">
+    <strong>Engine:</strong> the bundled Claude Code binary; same loop as <code>claude -p</code>.<br>
+    <strong>Default load:</strong> user + project + local: settings, hooks, CLAUDE.md, rules, skills, agents. <code>[]</code> for isolation (auto memory, <code>~/.claude.json</code>, managed policy and connectors still read).<br>
+    <strong>Tools:</strong> <code>tools</code> = which exist; <code>allowed_tools</code> = pre-approved; <code>disallowed_tools</code> = deny/remove.<br>
+    <strong>Order:</strong> hooks → deny → ask → mode → allow → <code>can_use_tool</code>. Default mode denies what needs approval.<br>
+    <strong>Custom tool:</strong> <code>@tool</code> + <code>create_sdk_mcp_server</code> → <code>mcp__server__tool</code>.<br>
+    <strong>Result:</strong> <code>ResultMessage.structured_output</code> and <code>.session_id</code>; check <code>is_error</code> and <code>permission_denials</code>.
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<div class="task">
+  <h3>Optional: an incident-triage agent (≈ 15 min)</h3>
+  <p>Needs <code>uv</code> (or a venv with pip). For local experiments the bundled binary can use your existing Claude Code login; elsewhere, export <code>ANTHROPIC_API_KEY</code>. Each run costs a few cents. Tested with <code>claude-agent-sdk</code> 0.2.193.</p>
+  <ol>
+    <li>Set up: <pre>mkdir triage-agent &amp;&amp; cd triage-agent &amp;&amp; uv init -q &amp;&amp; uv add claude-agent-sdk
+printf '2026-12-12T03:14Z etl-nightly ERROR OOMKilled (limit 4Gi)\n2026-12-12T03:20Z etl-nightly ERROR OOMKilled (limit 4Gi)\n' &gt; incident.log</pre></li>
+    <li>Save this as <code>triage.py</code>:
+<pre>import asyncio
+from typing import Any
+from claude_agent_sdk import (query, ClaudeAgentOptions, ResultMessage, HookMatcher,
+                              tool, create_sdk_mcp_server)
+
+OWNERS = {"billing-api": "team-payments", "etl-nightly": "team-data"}
+
+@tool("get_service_owner", "Look up which team owns a service", {"service": str})
+async def get_service_owner(args: dict[str, Any]) -&gt; dict[str, Any]:
+    owner = OWNERS.get(args["service"], "unknown")
+    return {"content": [{"type": "text", "text": owner}]}
+
+async def log_tools(input_data, tool_use_id, context):
+    print(f"[hook] {input_data['tool_name']} {input_data.get('tool_input')}")
+    return {}
+
+schema = {"type": "object",
+          "properties": {"service": {"type": "string"}, "owner": {"type": "string"},
+                         "severity": {"enum": ["low", "high"]}, "summary": {"type": "string"}},
+          "required": ["service", "owner", "severity", "summary"]}
+
+options = ClaudeAgentOptions(
+    setting_sources=[],                                  # load nothing from ~/.claude or the project
+    strict_mcp_config=True,                              # ...and no claude.ai connectors either
+    tools=["Read"],                                      # the only built-in tool
+    mcp_servers={"ops": create_sdk_mcp_server(name="ops", version="1.0.0", tools=[get_service_owner])},
+    allowed_tools=["Read", "mcp__ops__get_service_owner"],
+    hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[log_tools])]},
+    output_format={"type": "json_schema", "schema": schema},
+    max_turns=8,
+)
+
+async def main():
+    async for m in query(prompt="Triage the incident in incident.log and find the owning team.", options=options):
+        if isinstance(m, ResultMessage):
+            print(m.subtype, m.is_error, m.permission_denials, f"${m.total_cost_usd:.4f}")
+            print(m.structured_output)
+
+asyncio.run(main())</pre></li>
+    <li>Run it: <code>uv run triage.py</code>. You should see the hook print a <code>Read</code>, an <code>mcp__ops__get_service_owner</code> call and a <code>StructuredOutput</code> call (that's how the schema answer is delivered), then a dict with <code>owner: "team-data"</code>.</li>
+    <li>Remove <code>"mcp__ops__get_service_owner"</code> from <code>allowed_tools</code> and run again. The default mode denies the call: <code>subtype</code> is still <code>success</code>, but <code>permission_denials</code> lists it and <code>owner</code> says the lookup was blocked. Then also delete the <code>strict_mcp_config</code> line and rerun: if your account has claude.ai connectors, Claude may try one of them as a fallback (we saw exactly that), despite <code>setting_sources=[]</code>.</li>
+    <li>Change <code>tools=["Read"]</code> to <code>tools=[]</code>. Claude can't read the log any more, yet the run is still a <code>success</code> with a schema-valid answer. Look at <code>severity</code>: the field is required, so Claude had to fill in a value, and only <code>summary</code> says it's a placeholder.</li>
+  </ol>
+</div>
+
+<div class="source">
+  <span class="label">Primary source: read this next</span>
+  <a href="https://code.claude.com/docs/en/agent-sdk/overview"><strong>Agent SDK overview</strong></a>, then <a href="https://code.claude.com/docs/en/agent-sdk/claude-code-features">Claude Code features in the SDK</a> and <a href="https://code.claude.com/docs/en/agent-sdk/permissions">Permissions</a> (official docs). ≈ 25 min. Examples: <a href="https://github.com/anthropics/claude-agent-sdk-demos">claude-agent-sdk-demos</a>.
+</div>
+
+<div class="ask">
+  <span class="label">Stuck or curious?</span>
+  Ask follow-up questions in your own Claude Code session, e.g. <em>"Turn this script into an Agent SDK service with a custom tool for our metrics API, no settings loaded, and a can_use_tool callback that asks in Slack before any write"</em>.
+</div>
+
+<div class="pager">
+  <a href="0015-claude-in-ci.html">← 15 · Claude in CI</a>
+  <span style="color:var(--ink-soft)">Next: 17 · Plugins &amp; marketplaces →</span>
+</div>
+
+</main>
+</body>
+</html>

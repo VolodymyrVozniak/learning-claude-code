@@ -53,6 +53,9 @@
   <dt>claude-code-action</dt>
   <dd>The GitHub Action (<code>anthropics/claude-code-action@v1</code>) that runs Claude Code on a runner. No <code>prompt</code> input: answers <code>@claude</code> mentions from users with write access. With a <code>prompt</code>: runs on any event. Bash isn't pre-allowed; pass CLI flags in <code>claude_args</code>.</dd>
 
+  <dt>Agent SDK</dt>
+  <dd>Claude Code's agent loop as a library (<code>claude-agent-sdk</code> for Python, <code>@anthropic-ai/claude-agent-sdk</code> for TypeScript); it runs a bundled Claude Code binary. Loads user, project and local settings unless you pass <code>setting_sources=[]</code>. Custom tools are functions served by an in-process MCP server.</dd>
+
   <dt>Checkpoint</dt>
   <dd>A snapshot of the files Claude's edit tools change, taken for each prompt that starts a turn. <code>/rewind</code> restores code, conversation or both. Doesn't cover Bash-only changes, subagent edits or anything outside your files.</dd>
 
